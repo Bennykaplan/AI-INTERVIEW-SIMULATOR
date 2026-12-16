@@ -105,3 +105,18 @@ test('a Claude outage returns a clean error the page can fall back from', async 
 });
 
 test.after(() => { server.close(); mock.close(); });
+
+test('guests can start without Google and get a normal user account', async () => {
+  const c = client();
+  const cfg = await c('GET', '/api/config');
+  assert.equal(cfg.body.guest, true);
+  const g = await c('POST', '/api/auth/guest');
+  assert.equal(g.status, 200);
+  assert.equal(g.body.account.guest, true);
+  assert.equal(g.body.account.role, 'user');
+  await c('POST', '/api/me/notice');
+  const iv = await c('POST', '/api/interviews', { role: '', level: 'Entry level', length: 'short', style: 'balanced', mode: 'typed', plan: [{ q: 'Tell me about a time.', comp: 'problem' }] });
+  assert.equal(iv.status, 201);
+  const staff = await c('GET', '/api/team/interviews');
+  assert.equal(staff.status, 403, 'guests are never staff');
+});

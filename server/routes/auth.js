@@ -1,10 +1,17 @@
 import { config, roleFor } from '../config.js';
 import { one, run } from '../db.js';
-import { route, bad, unauthorized } from '../http.js';
+import crypto from 'node:crypto';
+import { route, bad, unauthorized, HttpError } from '../http.js';
 import {
   createSession, dropSession, verifyGoogleIdToken, upsertAccount, hashPassword, verifyPassword,
 } from '../auth.js';
 import { publicAccount } from './shared.js';
+
+const guestIps = new Map(); // ip -> { day, n }
+function clientIp(ctx) {
+  const fwd = String(ctx.req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || ctx.req.socket.remoteAddress || 'unknown';
+}
 
 function startSession(ctx, account) {
   const token = createSession(account.id);
@@ -28,6 +35,7 @@ export const authRoutes = [
     ctx.json(200, {
       googleClientId: config.googleClientId || null,
       devSignin: config.allowDevSignin,
+      guest: config.allowGuest,
       dailyCap: config.dailyCap,
       analyzerVersion: config.analyzerVersion,
       ai: !!config.anthropicKey,
@@ -69,6 +77,23 @@ export const authRoutes = [
       run('INSERT INTO accounts (email, name, role, pw_hash) VALUES (?, ?, ?, ?)', e, e.split('@')[0], roleFor(e), hashPassword(password));
       account = one('SELECT * FROM accounts WHERE email = ?', e);
     }
+    startSession(ctx, account);
+    ctx.json(200, { account: publicAccount(account) });
+  }),
+
+  // Guest: a fresh account with no email of its own, for trying the app without Google.
+  route('POST', '/api/auth/guest', ctx => {
+    if (!config.allowGuest) throw unauthorized('Guest access is turned off. Sign in with Google.');
+    const day = new Date().toISOString().slice(0, 10);
+    const ip = clientIp(ctx);
+    const g = guestIps.get(ip);
+    if (g && g.day === day && g.n >= config.guestsPerIpPerDay) {
+      throw new HttpError(429, 'Too many guest sessions from this network today. Sign in with Google instead.', { code: 'guest_limit' });
+    }
+    guestIps.set(ip, g && g.day === day ? { day, n: g.n + 1 } : { day, n: 1 });
+    const email = `guest-${crypto.randomBytes(6).toString('hex')}@guest.invalid`;
+    run('INSERT INTO accounts (email, name, role) VALUES (?, ?, ?)', email, 'Guest', 'user');
+    const account = one('SELECT * FROM accounts WHERE email = ?', email);
     startSession(ctx, account);
     ctx.json(200, { account: publicAccount(account) });
   }),

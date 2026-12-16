@@ -12,8 +12,12 @@ const PRICE = {
 };
 
 const usage = new Map(); // account id -> { day, n }
+let site = { day: '', n: 0 };
 function allow(accountId) {
   const day = new Date().toISOString().slice(0, 10);
+  if (site.day !== day) site = { day, n: 0 };
+  if (site.n >= config.aiGlobalDailyCalls) return false;
+  site.n++;
   const u = usage.get(accountId);
   if (!u || u.day !== day) { usage.set(accountId, { day, n: 1 }); return true; }
   if (u.n >= config.aiDailyCalls) return false;

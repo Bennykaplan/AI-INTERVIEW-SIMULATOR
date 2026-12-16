@@ -19,6 +19,11 @@ export const config = {
   allowDevSignin: process.env.ALLOW_DEV_SIGNIN === '1'
     || (!process.env.NODE_ENV && !process.env.RENDER && !process.env.RENDER_SERVICE_ID),
 
+  // Guest access: one click, no Google account. On unless ALLOW_GUEST=0, so reviewers
+  // are never locked out by a sign-in provider. Guests are ordinary 'user' accounts.
+  allowGuest: process.env.ALLOW_GUEST !== '0',
+  guestsPerIpPerDay: Number(process.env.GUESTS_PER_IP_PER_DAY || 20),
+
   teamEmails: list(process.env.TEAM_EMAILS),
   instructorEmails: list(process.env.INSTRUCTOR_EMAILS),
 
@@ -33,6 +38,7 @@ export const config = {
   modelQuick: process.env.MODEL_QUICK || 'claude-haiku-5-5',     // questions + follow-ups: fast
   modelDefault: process.env.MODEL_DEFAULT || 'claude-sonnet-5-5', // report coaching: better writing
   aiDailyCalls: Number(process.env.AI_DAILY_CALLS || 120),        // per account, protects the bill
+  aiGlobalDailyCalls: Number(process.env.AI_GLOBAL_DAILY_CALLS || 3000), // whole site, since guests are free to make
 };
 
 export function roleFor(email) {

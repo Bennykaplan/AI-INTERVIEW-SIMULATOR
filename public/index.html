@@ -35,8 +35,12 @@
       <div class="actions" style="margin-top:14px"><button class="btn pri" type="submit" id="devBtn">Sign in</button></div>
     </form>
   </div>
+  <div id="guestWrap" style="display:none;margin-top:22px;border-top:1px solid var(--line);padding-top:18px">
+    <p style="margin:0 0 10px"><b>Just want to try it?</b> Start as a guest. No account needed; your interviews stay on this device's guest session.</p>
+    <button class="btn pri" type="button" id="guestBtn">Continue as guest</button>
+  </div>
   <div id="signinErr" class="note err" style="display:none" role="alert"></div>
-  <p class="small mute" style="margin-top:24px">Nothing beyond this page works until you sign in. Any Google account works; there is no passcode.</p>
+  <p class="small mute" style="margin-top:24px">Sign in with Google to keep your interviews across devices. Guests can do everything else.
 </div></section>
 
 <!-- RECORDING NOTICE (A4) -->
@@ -277,7 +281,7 @@
 </div></section>
 
 
-<footer><div class="wrap">Interview simulator · Practice tool for behavioral interviews · Your data stays in your browser.</div></footer>
+<footer><div class="wrap">Interview simulator · Practice tool for behavioral interviews · Your interviews are saved to your account on this site; delete them any time from History.</div></footer>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

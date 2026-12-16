@@ -7,6 +7,7 @@ export function publicAccount(a) {
   if (!a) return null;
   return {
     email: a.email, name: a.name, role: a.role,
+    guest: /@guest\.invalid$/.test(a.email || ''),
     isStaff: isStaff(a.role),
     noticeAccepted: !!a.notice_accepted_at,
     noticeAcceptedAt: a.notice_accepted_at || null,
