@@ -26,6 +26,13 @@ export const config = {
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   maxAudioBytes: Number(process.env.MAX_AUDIO_BYTES || 12 * 1024 * 1024),
   analyzerVersion: 'rules-1.0',
+
+  // Claude, server-side only. With no key the app runs on the built-in rules engine.
+  anthropicKey: process.env.ANTHROPIC_API_KEY || '',
+  anthropicUrl: process.env.ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages',
+  modelQuick: process.env.MODEL_QUICK || 'claude-haiku-5-5',     // questions + follow-ups: fast
+  modelDefault: process.env.MODEL_DEFAULT || 'claude-sonnet-5-5', // report coaching: better writing
+  aiDailyCalls: Number(process.env.AI_DAILY_CALLS || 120),        // per account, protects the bill
 };
 
 export function roleFor(email) {

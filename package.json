@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "ALLOW_DEV_SIGNIN=1 TEAM_EMAILS=team@example.com INSTRUCTOR_EMAILS=teacher@example.com node --watch server/index.js",
-    "test": "NODE_ENV=test node --test test/"
+    "test": "NODE_ENV=test node --test test/*.test.js"
   },
   "devDependencies": {
     "playwright": "^1.49.1"

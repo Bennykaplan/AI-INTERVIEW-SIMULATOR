@@ -30,6 +30,7 @@ export const authRoutes = [
       devSignin: config.allowDevSignin,
       dailyCap: config.dailyCap,
       analyzerVersion: config.analyzerVersion,
+      ai: !!config.anthropicKey,
     });
   }),
 
