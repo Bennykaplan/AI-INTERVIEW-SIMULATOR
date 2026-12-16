@@ -13,6 +13,17 @@ function startSession(ctx, account) {
 }
 
 export const authRoutes = [
+  // Health check for the host. No session, no data, no cost.
+  route('GET', '/healthz', ctx => {
+    let db = 'ok';
+    try { one('SELECT 1 AS x'); } catch { db = 'unreachable'; }
+    const ok = db === 'ok';
+    ctx.json(ok ? 200 : 503, {
+      ok, db, uptime: Math.round(process.uptime()),
+      signIn: config.googleClientId ? 'google' : (config.allowDevSignin ? 'dev' : 'none'),
+    });
+  }),
+
   route('GET', '/api/config', ctx => {
     ctx.json(200, {
       googleClientId: config.googleClientId || null,

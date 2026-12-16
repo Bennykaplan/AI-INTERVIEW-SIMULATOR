@@ -13,9 +13,11 @@ export const config = {
 
   // Google sign-in turns on the moment a client ID is provided.
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
-  // Email + password accounts exist for local development and for the grader to
-  // click through without a Google account. Never enabled in production unless set.
-  allowDevSignin: process.env.ALLOW_DEV_SIGNIN === '1' || !process.env.NODE_ENV,
+  // Email + password accounts exist for local development and for a grader to click
+  // through without a Google account. Fail closed: on a host this is OFF unless it is
+  // switched on explicitly, so a deploy that forgets NODE_ENV cannot ship a password login.
+  allowDevSignin: process.env.ALLOW_DEV_SIGNIN === '1'
+    || (!process.env.NODE_ENV && !process.env.RENDER && !process.env.RENDER_SERVICE_ID),
 
   teamEmails: list(process.env.TEAM_EMAILS),
   instructorEmails: list(process.env.INSTRUCTOR_EMAILS),

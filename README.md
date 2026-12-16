@@ -2,7 +2,9 @@
 
 Practice a behavioural interview out loud, then get a specific feedback report.
 
-Live site: _add the deployed URL here_ · Host: _Netlify / Vercel_ · Single file, no build step.
+**Live site:** https://interview-simulator.everchargeelectric.com
+(also reachable at https://interview-simulator.onrender.com) · Host: Render · Node 22, no runtime
+dependencies. Setup and deployment: `DEPLOY.md`.
 
 ## What it does
 

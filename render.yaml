@@ -1,0 +1,38 @@
+# Render blueprint for the AI Interview Simulator.
+# The service serves both the page and the API from one origin, which is what keeps
+# the session cookie first-party and the microphone permission sane.
+#
+# Import with: Render dashboard -> New -> Blueprint -> pick this repo.
+# Every value marked `sync: false` is set in the dashboard and never in git.
+
+services:
+  - type: web
+    name: interview-simulator
+    runtime: node
+    plan: starter            # needs a persistent disk; free instances have none
+    region: ohio
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    disk:
+      name: interview-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: DATA_DIR
+        value: /var/data      # interview database and answer audio live on the disk
+      - key: DAILY_CAP
+        value: "3"
+      - key: ALLOW_DEV_SIGNIN
+        value: "0"            # no password sign-in on the internet
+      - key: GOOGLE_CLIENT_ID
+        sync: false           # public config, but per-deployment: set in the dashboard
+      - key: TEAM_EMAILS
+        sync: false           # comma-separated; grants the team role, no code change
+      - key: INSTRUCTOR_EMAILS
+        sync: false
