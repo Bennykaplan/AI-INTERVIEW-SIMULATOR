@@ -154,6 +154,7 @@ legend,label.lbl{font-weight:700;display:block;margin-bottom:8px}
       <label class="tog"><input type="checkbox" id="speakQ" checked> Interviewer reads questions aloud</label>
       <label class="tog"><input type="checkbox" id="autoListen" checked> Start listening automatically after each question</label>
       <label class="tog"><input type="checkbox" id="coach"> Show live hints while I talk (filler count, pace)</label>
+      <div id="capNote" class="note small" style="display:none;margin-top:14px"></div>
       <div id="setupErr" class="note err" style="display:none;margin-top:12px" role="alert"></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
         <button class="btn pri" type="submit" id="startBtn">Start interview</button>
@@ -220,6 +221,7 @@ legend,label.lbl{font-weight:700;display:block;margin-bottom:8px}
       <div class="actions">
         <button class="btn" id="repeatBtn" type="button">Repeat question</button>
         <button class="btn" id="skipBtn" type="button">Skip</button>
+        <button class="btn" id="hideTr" type="button">Hide transcript</button>
         <button class="btn" id="endBtn" type="button">End and get feedback</button>
       </div>
     </div>
@@ -295,6 +297,41 @@ mark{background:color-mix(in srgb,var(--acc) 35%,transparent);color:inherit;bord
     <h2>Question by question</h2>
     <p class="small mute" style="margin-top:-4px">Filler words are highlighted. ⏸ marks a pause of 3 seconds or more.</p>
     <div id="qaList"></div>
+    <style>
+    #ratingBox{border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin:24px 0 8px;background:var(--card)}
+    #rateStars{display:flex;gap:8px;margin:10px 0}
+    #rateStars button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font:700 17px/1 inherit;cursor:pointer;color:var(--ink)}
+    #rateStars button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+    #rateComment{width:100%;min-height:70px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font:inherit}
+    #rateMsg{font-size:14px;color:var(--mute);min-height:20px;margin:8px 0 0}
+    .histlist{display:grid;gap:10px;margin-top:14px}
+    .histrow{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:14px;background:var(--card);padding:6px 8px 6px 0}
+    .histmain{flex:1;min-width:0;display:grid;grid-template-columns:9.5em minmax(0,1fr) auto auto;gap:12px;align-items:center;background:none;border:0;padding:12px 4px 12px 14px;text-align:left;cursor:pointer;font:inherit;color:inherit;border-radius:12px}
+    .histmain:hover,.histmain:focus-visible{background:color-mix(in srgb,var(--main2) 12%,transparent);outline:none}
+    .hwhen{font-size:14px;color:var(--mute)}
+    .hwhat{display:grid;min-width:0}.hwhat>b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .hstat{display:flex;gap:8px;align-items:center;font-size:15px}
+    .hopen{font-size:14px;color:var(--acc);font-weight:700}
+    .tag{font-size:12px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+    .tag.completed{border-color:var(--good);color:var(--good)}
+    .tag.ended_early{border-color:var(--warn);color:var(--warn)}
+    .tag.failed{border-color:var(--acc);color:var(--acc)}
+    .btn.tiny{padding:7px 12px;font-size:13px;min-height:0}
+    @media(max-width:760px){
+      .histmain{grid-template-columns:1fr auto;row-gap:4px;padding:12px}
+      .hwhen{grid-column:1/-1}.hopen{display:none}
+      .histrow{flex-direction:row}
+    }
+    </style>
+    <div id="ratingBox">
+      <h2 style="margin:0 0 4px">Was this report useful?</h2>
+      <p class="small mute" style="margin:0">It is saved with this interview so improvements can be judged later.</p>
+      <div id="rateStars" role="group" aria-label="Report rating 1 to 5"><button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button><button type="button" data-v="5" aria-pressed="false">5</button></div>
+      <label class="lbl" for="rateComment" style="margin:0">Comment (optional)</label>
+      <textarea id="rateComment" maxlength="500" placeholder="What helped, what was wrong, what you wanted instead…"></textarea>
+      <div class="actions" style="margin-top:10px"><button class="btn pri" id="rateSave" type="button">Save rating</button></div>
+      <p id="rateMsg" aria-live="polite"></p>
+    </div>
     <div class="actions" style="margin-top:20px">
       <button class="btn pri" id="againBtn" type="button">Practice again</button>
       <button class="btn" id="sameBtn" type="button">Retry the same questions</button>
@@ -307,8 +344,9 @@ mark{background:color-mix(in srgb,var(--acc) 35%,transparent);color:inherit;bord
 
 <!-- HISTORY -->
 <section class="view" id="v-history"><div class="wrap" style="padding-block:32px">
-  <h2>Your past sessions</h2>
-  <p class="mute">Saved only in this browser. Nothing is sent to a server.</p>
+  <h2>Your past interviews</h2>
+  <p class="mute">Every interview is saved here in full, in this browser. Open one to read the transcript, the measures and the report again.</p>
+  <div id="histErr" class="note err" style="display:none" role="alert"></div>
   <div id="histList"></div>
 </div></section>
 
@@ -447,6 +485,7 @@ function go(v) {
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === v || (v === 'interview' && b.dataset.go === 'setup')));
   if (v === 'history') renderHistory();
   if (v === 'home') renderHomeHist();
+  if (v === 'setup') paintCap();
   window.scrollTo(0, 0);
 }
 let leaveArmed = false;
@@ -695,6 +734,7 @@ $('#setupForm').addEventListener('submit', async e => {
   settings.focus = $$('input[name=focus]').filter(i => i.checked).map(i => i.value);
   settings.mode = ($$('input[name=mode]').find(i => i.checked) || {}).value || 'voice';
   settings.speakQ = $('#speakQ').checked; settings.autoListen = $('#autoListen').checked; settings.coach = $('#coach').checked;
+  if (!capLeft()) { paintCap(); showErr('setupErr', `You have used all ${CAP} interviews for today. The next one unlocks at ${resetAtText()}.`); return; }
   if (settings.role && !/[a-z]/i.test(settings.role)) { showErr('setupErr', 'The target role should be a job title, like "Marketing coordinator". Or leave it blank.'); $('#role').focus(); return; }
   store.set('ivs.settings', settings);
   if (testing) { await mic.stop(); testing = false; }
@@ -712,7 +752,8 @@ $('#setupForm').addEventListener('submit', async e => {
 
 function startInterview(plan, note) {
   const st = STYLES.find(s => s.id === settings.style);
-  iv = { plan, idx: 0, fuCount: 0, turns: [], cur: null, done: false, started: Date.now(), style: st, role: settings.role, level: settings.level, mode: settings.mode };
+  iv = { plan, idx: 0, fuCount: 0, turns: [], cur: null, done: false, started: Date.now(), style: st, role: settings.role, level: settings.level, mode: settings.mode, sid: null };
+  startRec();
   $('#ivName').textContent = st.name; $('#ivTitle').textContent = st.title + (settings.role ? ' · ' + settings.role : '');
   $('#liveFill').hidden = !settings.coach; $('#livePace').hidden = !settings.coach;
   go('interview');
@@ -778,6 +819,11 @@ function startTick() {
     const now = Date.now();
     if (mic.on && c.firstWordAt && !inPause && now - lastAct > PAUSE_MS) { inPause = true; pauseStart = lastAct; if (settings.coach) $('#hint').textContent = 'Long pause. It\'s fine to collect your thoughts, then keep going.'; }
     $('#tTime').textContent = fmtTime(c.listenAt ? now - c.listenAt : 0);
+    if (c.listenAt && !c.capFired && now - c.listenAt > 180000) {
+      c.capFired = true;
+      $('#hint').textContent = 'Three minutes is the limit for one answer. Sending what you have so the next question can be asked.';
+      submitAnswer();
+    }
     if (settings.coach && c.listenAt && c.firstWordAt) {
       const wc = words(mic.text()).length; const min = (now - c.firstWordAt) / 60000;
       if (min > .25) $('#tPace').textContent = Math.round(wc / min);
@@ -821,12 +867,18 @@ async function pauseListening() {
   setStatus('paused'); updateLive();
 }
 $('#micBtn').addEventListener('click', () => { if (!iv || iv.done) return; mic.on ? pauseListening() : startListening(false); });
+$('#hideTr').addEventListener('click', () => {
+  const a = $('#answer'); const hidden = a.style.display === 'none';
+  a.style.display = hidden ? '' : 'none';
+  $('#hideTr').textContent = hidden ? 'Hide transcript' : 'Show transcript';
+});
 $('#answer').addEventListener('input', () => { const c = iv && iv.cur; if (c && !c.listenAt) c.listenAt = Date.now(); if (c && !c.firstWordAt) c.firstWordAt = Date.now(); if (c && iv.mode === 'type') startTick(); updateLive(); });
 $('#repeatBtn').addEventListener('click', async () => { if (!iv || !iv.cur) return; if (mic.on) await pauseListening(); speak(iv.cur.q); });
 $('#skipBtn').addEventListener('click', async () => {
   if (!iv || iv.done) return;
   stopSpeaking(); if (mic.on) await mic.stop(); clearInterval(tick);
   if (iv.cur && iv.cur.kind === 'main') iv.turns.push(Object.assign(iv.cur, { answer: '', skipped: true, endedAt: Date.now() }));
+  syncRec();
   iv.idx++; askNext(false);
 });
 $('#endBtn').addEventListener('click', async () => {
@@ -834,7 +886,8 @@ $('#endBtn').addEventListener('click', async () => {
   stopSpeaking();
   const text = mic.on ? (await mic.stop(), mic.text()) : $('#answer').value.trim();
   if (text) { iv.cur.answer = text; iv.cur.endedAt = Date.now(); iv.turns.push(iv.cur); }
-  finish();
+  syncRec();
+  finish('ended_early');
 });
 $('#doneBtn').addEventListener('click', submitAnswer);
 document.addEventListener('keydown', e => {
@@ -858,6 +911,7 @@ async function submitAnswer() {
     c.answer = text; c.endedAt = Date.now();
     if (!c.listenAt) c.listenAt = c.askedAt;
     iv.turns.push(c);
+    syncRec();
     $('#answer').readOnly = true;
     setStatus('thinking');
     const fu = iv.fuCount < iv.style.maxFU ? await getFollowUp() : null;
@@ -915,15 +969,25 @@ Return JSON only: {"followUp": "question text" or null}`;
 }
 
 /* ---------- finish & report ---------- */
-async function finish() {
+async function finish(status) {
   if (!iv || iv.done) return;
   iv.done = true; stopSpeaking(); clearInterval(tick); if (mic.on) await mic.stop();
   const answered = iv.turns.filter(t => t.answer && t.answer.trim());
-  if (!answered.length) { go('setup'); showErr('setupErr', 'You ended the interview before answering any questions, so there\'s nothing to report yet. Start again when you\'re ready.'); return; }
+  if (!answered.length) {
+    // Nothing captured: leave no empty interview behind, and give the daily slot back.
+    setSessions(sessions().filter(r => r.id !== iv.sid));
+    iv.sid = null;
+    go('setup'); paintCap();
+    showErr('setupErr', 'You ended the interview before answering any questions, so there is nothing to report and the interview was not used up. Start again when you are ready.');
+    return;
+  }
   const rep = buildReport(iv);
+  rep.sid = iv.sid;
   renderReport(rep);
   go('report');
-  saveHistory(rep);
+  const rec = syncRec({ status: status || 'completed', report: rep, style: iv.style.id });
+  viewing = iv.sid;
+  paintRating(rec || getRec(iv.sid));
   if (cap.sample) aiCoach(rep);
 }
 function buildReport(s) {
@@ -1049,7 +1113,8 @@ perAnswer must have exactly ${r.groups.length} items in order. top3 must have ex
     (out.perAnswer || []).forEach((p, i) => { if (r.groups[i] && p) r.groups[i].ai = { score: Math.max(1, Math.min(5, Math.round(+p.score) || r.groups[i].sc.score5)), feedback: String(p.feedback || ''), stronger: String(p.stronger || '') }; });
     r.fixes = out.top3.slice(0, 3).map(t => ({ title: String(t.title || ''), why: String(t.why || ''), how: String(t.how || ''), ex: String(t.example || '') }));
     r.aiFixes = true;
-    renderReport(r); saveHistory(r, true);
+    renderReport(r);
+    if (viewing) patchRec(viewing, { report: r });
   } catch {
     $('#fixSrc').textContent = 'Ranked by how much each would raise your score. (The AI coach didn\'t respond in time, so this is the built-in analysis.)';
   }
@@ -1068,31 +1133,197 @@ $('#copyBtn').addEventListener('click', async () => {
   catch { $('#copyMsg').textContent = 'Your browser blocked copying. Select the text on this page and copy it manually.'; }
 });
 
-/* ---------- history ---------- */
-function saveHistory(r, update) {
-  const h = store.get('ivs.history', []);
-  const item = { date: r.date, role: r.role, overall: r.overall, qual: +r.qual.toFixed(1), fill: +r.fillRate.toFixed(1), pauses: r.voice ? r.pauses.length : null, n: r.groups.length, total: r.totalQ, fixes: r.fixes.map(f => f.title), style: r.style };
-  const i = h.findIndex(x => x.date === r.date);
-  if (i >= 0) h[i] = item; else h.unshift(item);
-  store.set('ivs.history', h.slice(0, 50));
+/* ---------- sessions: the full interview is what gets saved ---------- */
+const CAP = 3;
+const SKEY = 'ivs.sessions';
+function sessions() { const l = store.get(SKEY, []); return Array.isArray(l) ? l : []; }
+function setSessions(l) { return store.set(SKEY, l.slice(0, 40)); }
+function midnight() { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
+function capLeft() { return Math.max(0, CAP - sessions().filter(r => r.date >= midnight()).length); }
+function resetAtText() { const d = new Date(); d.setDate(d.getDate() + 1); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' }); }
+function paintCap() {
+  const el = $('#capNote'); if (!el) return;
+  const left = capLeft();
+  el.style.display = 'block';
+  el.className = left ? 'note small' : 'note small err';
+  el.textContent = left
+    ? `${left} of ${CAP} interviews left today. Resets ${resetAtText()}.`
+    : `You've used all ${CAP} interviews for today. The next one unlocks at ${resetAtText()}.`;
+  const b = $('#startBtn'); if (b) { b.disabled = !left; b.setAttribute('aria-disabled', String(!left)); }
 }
-function histHTML(h, limit) {
-  if (!h.length) return '<p class="mute">No sessions yet. Your first report will show up here.</p>';
-  const rows = h.slice(0, limit);
-  return `<div class="bars" style="margin-bottom:14px">${rows.slice().reverse().map(x => `<div><span>${new Date(x.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span><i style="width:${x.overall}%"></i><b>${x.overall}</b></div>`).join('')}</div>
-  <table class="stack" style="width:100%;border-collapse:collapse;font-size:15px"><thead><tr><th style="text-align:left">Date</th><th style="text-align:left">Role</th><th style="text-align:left">Score</th><th style="text-align:left">Fillers/100</th><th style="text-align:left">Focus next</th></tr></thead><tbody>
-  ${rows.map(x => `<tr style="border-bottom:1px solid var(--line)"><td style="padding:8px 6px">${esc(new Date(x.date).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td><td style="padding:8px 6px">${esc(x.role || 'General')}</td><td style="padding:8px 6px"><b>${x.overall}</b> · ${x.qual}/5</td><td style="padding:8px 6px">${x.fill}</td><td style="padding:8px 6px">${esc((x.fixes || [])[0] || '')}</td></tr>`).join('')}</tbody></table>`;
+function newRec() {
+  return {
+    id: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    date: Date.now(), status: 'in_progress', deleted: false,
+    role: iv.role, level: iv.level, lenN: iv.plan.length,
+    plan: iv.plan.map(p => ({ q: p.q, comp: p.comp })), turns: [], report: null, rating: null
+  };
+}
+function compactTurns() {
+  return iv.turns.filter(t => t.answer && t.answer.trim()).map(t => ({
+    q: t.q, kind: t.kind, comp: t.comp, qi: t.qi, answer: t.answer, voice: !!t.voice,
+    listenAt: t.listenAt || null, firstWordAt: t.firstWordAt || null, askedAt: t.askedAt || null,
+    endedAt: t.endedAt || null, pauses: t.pauses || []
+  }));
+}
+// Written the moment an answer is captured, so a closed tab still leaves the answers behind.
+function syncRec(patch) {
+  if (!iv || !iv.sid) return null;
+  const l = sessions(); const i = l.findIndex(r => r.id === iv.sid);
+  if (i < 0) return null;
+  l[i] = Object.assign({}, l[i], patch || {}, { turns: compactTurns() });
+  setSessions(l);
+  return l[i];
+}
+function startRec() {
+  const rec = newRec();
+  iv.sid = rec.id;
+  const l = sessions(); l.unshift(rec); setSessions(l);
+  return rec;
+}
+function getRec(id) { return sessions().find(r => r.id === id) || null; }
+function patchRec(id, patch) {
+  const l = sessions(); const i = l.findIndex(r => r.id === id);
+  if (i < 0) return;
+  l[i] = Object.assign({}, l[i], patch);
+  setSessions(l);
+}
+function ivFromRec(rec) {
+  return {
+    turns: (rec.turns || []).filter(t => t.answer && t.answer.trim()),
+    plan: rec.plan || [], role: rec.role, level: rec.level,
+    style: STYLES.find(s => s.id === rec.style) || STYLES[1] || STYLES[0],
+    mode: 'voice', started: rec.date
+  };
+}
+/* A reload cannot continue a live interview, so anything left open is "ended early". */
+(function reconcile() {
+  const l = sessions(); let changed = false;
+  l.forEach(r => { if (r.status === 'in_progress') { r.status = 'ended_early'; changed = true; } });
+  if (changed) setSessions(l);
+})();
+function statusLabel(s) { return s === 'completed' ? 'Completed' : s === 'ended_early' ? 'Ended early' : s === 'failed' ? 'Failed' : 'In progress'; }
+function nAnswered(rec) { return (rec.turns || []).filter(t => t.answer && t.answer.trim()).length; }
+
+/* ---------- one saved interview opens in full ---------- */
+let viewing = null;
+function openSession(id) {
+  const rec = getRec(id);
+  if (!rec) return;
+  showErr('histErr', '');
+  const live = sessions(); const target = live.find(r => r.id === id);
+  let rep = target.report;
+  if (!rep) {
+    const src = ivFromRec(target);
+    if (!src.turns.length || !src.plan.length) {
+      showErr('histErr', 'That interview was closed before any answer was saved, so there is nothing to report. Start a new one when you are ready.');
+      return;
+    }
+    rep = buildReport(src);
+    target.report = rep;
+    if (target.status === 'in_progress') target.status = 'ended_early';
+    setSessions(live);
+  }
+  viewing = id;
+  renderReport(rep);
+  paintRating(target);
+  go('report');
+}
+function openSessionLatest() {
+  const l = sessions().filter(r => !r.deleted);
+  if (l.length) openSession(l[0].id);
+}
+
+/* ---------- report: was it useful? ---------- */
+let pendingRate = 0;
+function drawStars() { $$('#rateStars button').forEach((b, i) => { b.classList.toggle('on', i < pendingRate); b.setAttribute('aria-pressed', String(i < pendingRate)); }); }
+function paintRating(rec) {
+  if (!rec) return;
+  const r = rec.rating || null;
+  pendingRate = r ? r.score : 0;
+  $('#rateStars').style.display = '';
+  $('#rateComment').value = r ? (r.comment || '') : '';
+  drawStars();
+  $('#rateMsg').textContent = r ? `Saved ${new Date(r.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. You can change it.` : 'Your rating is saved with this interview, not on a server.';
+}
+function saveRating() {
+  if (!pendingRate) { $('#rateMsg').textContent = 'Pick a score from 1 to 5 first.'; return; }
+  const id = viewing || (iv && iv.sid);
+  const l = sessions(); const rec = l.find(r => r.id === id);
+  if (!rec) { $('#rateMsg').textContent = 'This report is not saved, so the rating cannot be kept.'; return; }
+  rec.rating = { score: pendingRate, comment: $('#rateComment').value.trim().slice(0, 500), at: Date.now() };
+  setSessions(l);
+  paintRating(rec);
+}
+$('#rateStars').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]'); if (!b) return;
+  pendingRate = +b.dataset.v; drawStars(); $('#rateMsg').textContent = 'Now press Save rating.';
+});
+$('#rateSave').addEventListener('click', saveRating);
+
+/* ---------- history list ---------- */
+function histHTML(list, limit) {
+  const rows = list.filter(r => !r.deleted).slice(0, limit);
+  if (!rows.length) return '<p class="mute">No interviews yet. Your first one will show up here.</p>';
+  return '<div class="histlist">' + rows.map(r => {
+    const score = r.report && r.report.overall != null ? r.report.overall : null;
+    const rated = r.rating ? `<span class="mute small">rated ${r.rating.score}/5</span>` : '';
+    return `<div class="histrow">
+      <button class="histmain" type="button" data-open="${esc(r.id)}">
+        <span class="hwhen">${esc(new Date(r.date).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span>
+        <span class="hwhat"><b>${esc(r.role || 'General behavioural')}</b><span class="mute small">${r.lenN || 0} questions · ${nAnswered(r)} answered</span></span>
+        <span class="hstat"><span class="tag ${esc(r.status)}">${esc(statusLabel(r.status))}</span>${score != null ? `<b>${score}</b><span class="mute small">/100</span>` : ''}${rated}</span>
+        <span class="hopen">Open →</span>
+      </button>
+      <button class="btn tiny" type="button" data-del="${esc(r.id)}" aria-label="Delete this interview">Delete</button>
+    </div>`;
+  }).join('') + '</div>';
 }
 function renderHistory() {
-  const h = store.get('ivs.history', []);
-  $('#histList').innerHTML = histHTML(h, 50) + (h.length ? '<p><button class="btn" id="clearHist" type="button">Clear history</button> <span id="clearMsg" class="small mute"></span></p>' : '');
+  const l = sessions();
+  const shown = l.filter(r => !r.deleted);
+  $('#histList').innerHTML = histHTML(l, 40) + (shown.length ? `<p class="small mute" style="margin-top:16px">Saved in this browser only: ${shown.length} interview${shown.length === 1 ? '' : 's'}, ${l.filter(r => r.deleted).length} deleted. <button class="btn tiny" id="clearHist" type="button">Clear all</button> <span id="clearMsg" class="small mute"></span></p>` : '');
   const b = $('#clearHist');
-  if (b) { let armed = false; b.addEventListener('click', () => { if (!armed) { armed = true; b.textContent = 'Click again to delete all sessions'; setTimeout(() => { armed = false; b.textContent = 'Clear history'; }, 4000); return; } store.set('ivs.history', []); renderHistory(); }); }
+  if (b) b.addEventListener('click', () => {
+    if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Click again to delete all'; setTimeout(() => { if (b) { b.dataset.armed = ''; b.textContent = 'Clear all'; } }, 4000); return; }
+    setSessions([]); renderHistory();
+  });
 }
 function renderHomeHist() {
-  const h = store.get('ivs.history', []);
-  $('#homeHist').innerHTML = h.length ? `<h2>Your recent sessions</h2>${histHTML(h, 5)}<p style="margin-bottom:40px"><button class="btn" data-go="history">See all history</button></p>` : '<div style="height:20px"></div>';
+  const l = sessions().filter(r => !r.deleted);
+  $('#homeHist').innerHTML = l.length
+    ? `<h2>Your recent interviews</h2>${histHTML(l, 3)}<p style="margin:16px 0 40px"><button class="btn" data-go="history">See all ${l.length}</button></p>`
+    : '<div style="height:20px"></div>';
+  paintCap();
 }
+
+/* ---------- open / delete ---------- */
+const delArmed = new Set();
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-del]');
+  if (d) {
+    e.preventDefault(); e.stopPropagation();
+    const id = d.dataset.del;
+    if (!delArmed.has(id)) {
+      delArmed.add(id); d.textContent = 'Confirm delete';
+      setTimeout(() => { if (delArmed.delete(id)) { const still = document.querySelector(`[data-del="${id}"]`); if (still) still.textContent = 'Delete'; } }, 5000);
+      return;
+    }
+    delArmed.delete(id);
+    const l = sessions(); const rec = l.find(r => r.id === id);
+    if (rec) { rec.deleted = true; rec.deletedAt = Date.now(); setSessions(l); }
+    renderHistory(); renderHomeHist();
+    return;
+  }
+  const o = e.target.closest('[data-open]');
+  if (o) { e.preventDefault(); openSession(o.dataset.open); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const o = document.activeElement && document.activeElement.closest ? document.activeElement.closest('[data-open]') : null;
+  if (o) { e.preventDefault(); openSession(o.dataset.open); }
+});
+
 renderHomeHist();
 setBadge();
 if ('speechSynthesis' in window) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; } catch {} }
