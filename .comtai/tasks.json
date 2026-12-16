@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "next_id": 2,
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Commit backend + lock live URL to interview-simulator.everchargeelectric.com",
+      "state": "todo",
+      "branch": "main",
+      "location": {
+        "file": "TO-DO-ON-YOUR-SIDE.md"
+      },
+      "origin": {
+        "kind": "manual"
+      },
+      "created": "2026-12-16T18:01:59.350479153Z",
+      "updated": "2026-12-16T18:01:59.350479153Z"
+    }
+  ]
+}

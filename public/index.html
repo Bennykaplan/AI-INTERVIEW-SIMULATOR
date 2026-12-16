@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Interview Simulator</title>
+<meta name="description" content="Practice a behavioural interview by voice, get a scored report on answer quality, filler words, rambling and pauses, and keep every interview to review later.">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <button class="logo" data-go="home" aria-label="Home"><i><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></i>Interview simulator</button>
+  <nav class="tabs"><button data-go="home">Home</button><button data-go="setup">Practice</button><button data-go="history">History</button><button data-go="team" id="navTeam" hidden>Team</button><button data-go="help">Help</button></nav>
+  <span id="acctChip" class="small mute" style="margin-left:auto"></span>
+  <button class="btn tiny" id="signOutBtn" type="button" hidden style="margin-left:10px">Sign out</button>
+</div></header>
+
+
+<!-- SIGN IN (A1, A2) -->
+<section class="view" id="v-signin"><div class="wrap" style="padding-block:44px;max-width:540px">
+  <h1>Sign in to practice</h1>
+  <p class="lead">Your interviews are saved to your account, so you can close the tab and come back to them.</p>
+  <div id="gsiWrap" style="min-height:52px;margin-top:18px">
+    <div id="gsiButton"></div>
+    <p class="small mute" id="gsiHint">Checking how this copy signs people in…</p>
+  </div>
+  <div id="devWrap" style="display:none;margin-top:22px;border-top:1px solid var(--line);padding-top:18px">
+    <p class="small mute" style="margin-top:0">Google sign-in is not configured on this copy, so use an email and a password. The account lives on this server only.</p>
+    <form id="devForm" novalidate>
+      <label class="lbl" for="devEmail">Email</label>
+      <input id="devEmail" class="inp" type="email" autocomplete="username" placeholder="you@school.edu" required>
+      <label class="lbl" for="devPass">Password</label>
+      <input id="devPass" class="inp" type="password" autocomplete="current-password" placeholder="At least 8 characters" minlength="8" required>
+      <div class="actions" style="margin-top:14px"><button class="btn pri" type="submit" id="devBtn">Sign in</button></div>
+    </form>
+  </div>
+  <div id="signinErr" class="note err" style="display:none" role="alert"></div>
+  <p class="small mute" style="margin-top:24px">Nothing beyond this page works until you sign in. Any Google account works; there is no passcode.</p>
+</div></section>
+
+<!-- RECORDING NOTICE (A4) -->
+<section class="view" id="v-notice"><div class="wrap" style="padding-block:44px;max-width:660px">
+  <h1>Before your first interview</h1>
+  <div class="note" style="display:block">
+    <p style="margin-top:0"><b>Your voice and your transcript are recorded and saved.</b></p>
+    <ul class="small" style="margin:10px 0 0;padding-left:20px;line-height:1.7">
+      <li>The team that built this and the instructor can read your transcripts and hear your recordings, to improve the product.</li>
+      <li>Deleting an interview removes it from <b>your</b> History, but the team keeps its own copy.</li>
+      <li>Interview data is stored on this app's server. It is not sold, shared or used for anything else.</li>
+      <li>You can delete any interview at any time from your History.</li>
+    </ul>
+  </div>
+  <label class="tog" style="margin-top:16px"><input type="checkbox" id="noticeOk"> I have read this and I accept it.</label>
+  <div class="actions" style="margin-top:18px">
+    <button class="btn pri" id="noticeBtn" type="button" disabled>Accept and continue</button>
+    <button class="btn" id="noticeOut" type="button">Not now</button>
+  </div>
+  <div id="noticeErr" class="note err" style="display:none" role="alert"></div>
+</div></section>
+<!-- HOME -->
+
+<section class="view" id="v-home">
+  <div class="hero"><div class="wrap">
+    <div>
+      <h1>Practice the interview out loud, then see exactly what to fix.</h1>
+      <p class="lead">A behavioral interviewer asks you questions by voice, listens to your answers, and follows up when something's missing. Afterward you get a report on answer quality, filler words, rambling and pauses, plus the three things to work on first.</p>
+      <div class="cta"><button class="btn pri" data-go="setup">Start a practice interview</button><button class="btn" data-go="help">How it works</button></div>
+      <p class="small" style="color:#bcd9e0;margin-top:14px">Takes 8–25 minutes. Works best in Chrome or Edge with a microphone. You can also type your answers.</p>
+    </div>
+    <div class="mock" aria-hidden="true">
+      <div class="row"><svg width="38" height="38" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#0f4c5c"/><circle cx="32" cy="27" r="12" fill="#f2c9a8"/><path d="M14 58c3-12 11-16 18-16s15 4 18 16" fill="#ff6b4a"/></svg><div class="bub">Tell me about a time you had to deliver a project under a tight deadline.</div></div>
+      <div class="row" style="justify-content:flex-end"><div class="bub me">Last spring our team lost a developer two weeks before launch, so I re-planned the sprint and…</div></div>
+      <div class="row"><svg width="38" height="38" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#0f4c5c"/><circle cx="32" cy="27" r="12" fill="#f2c9a8"/><path d="M14 58c3-12 11-16 18-16s15 4 18 16" fill="#ff6b4a"/></svg><div class="bub">You said you re-planned the sprint. What was the result, and how did you measure it?</div></div>
+      <div class="metr"><div><b>78</b>Answer quality</div><div><b>4.1</b>Fillers / 100 words</div><div><b>2</b>Long pauses</div></div>
+      <p style="font-size:12px;color:#5d6669;margin:8px 0 0">Example session</p>
+    </div>
+  </div></div>
+  <div class="wrap">
+    <div class="steps">
+      <div><b>1. Set it up</b><span class="mute">Add a target role if you want tailored questions, pick a length and an interviewer style.</span></div>
+      <div><b>2. Answer out loud</b><span class="mute">The interviewer reads each question aloud. Tap the mic, talk, and tap Done. Expect follow-ups.</span></div>
+      <div><b>3. Read your report</b><span class="mute">Scores per answer, filler words highlighted in your transcript, pauses, pace, and your top 3 fixes.</span></div>
+    </div>
+    <div id="homeHist"></div>
+  </div>
+</section>
+
+<!-- SETUP -->
+
+<section class="view" id="v-setup"><div class="wrap">
+  <form class="setup" id="setupForm" novalidate>
+    <div>
+      <h2>Set up your interview</h2>
+      <p class="mute" style="margin-top:0">Everything here is optional except the length. Defaults work fine.</p>
+      <fieldset>
+        <label class="lbl" for="role">Target role <span class="mute small">(optional)</span></label>
+        <input class="inp" id="role" maxlength="80" placeholder="e.g. Software engineer, Product manager, Nurse" autocomplete="off">
+        <p class="small mute" style="margin:6px 0 0">Used to pick and phrase questions for that job.</p>
+      </fieldset>
+      <fieldset>
+        <label class="lbl" for="level">Experience level</label>
+        <select class="inp" id="level"><option>Student / intern</option><option selected>Entry level</option><option>Mid level</option><option>Senior</option><option>Manager</option></select>
+      </fieldset>
+      <fieldset>
+        <legend>Length</legend>
+        <div class="opts" id="lenOpts"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Interviewer style</legend>
+        <div class="opts" id="styleOpts"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Focus areas <span class="mute small" style="font-weight:400">(optional, pick any)</span></legend>
+        <div class="chips" id="focusChips"></div>
+      </fieldset>
+      <fieldset>
+        <legend>How you'll answer</legend>
+        <div class="opts" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <label class="opt"><input type="radio" name="mode" value="voice" checked><span><b>Voice</b><small>Speak your answers. Measures pauses and pace.</small></span></label>
+          <label class="opt"><input type="radio" name="mode" value="type"><span><b>Typing</b><small>Type instead. No pause or pace stats.</small></span></label>
+        </div>
+      </fieldset>
+      <label class="tog"><input type="checkbox" id="speakQ" checked> Interviewer reads questions aloud</label>
+      <label class="tog"><input type="checkbox" id="autoListen" checked> Start listening automatically after each question</label>
+      <label class="tog"><input type="checkbox" id="coach"> Show live hints while I talk (filler count, pace)</label>
+      <div id="capNote" class="note small" style="display:none;margin-top:14px"></div>
+      <div id="setupErr" class="note err" style="display:none;margin-top:12px" role="alert"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
+        <button class="btn pri" type="submit" id="startBtn">Start interview</button>
+        <button class="btn" type="button" data-go="home">Cancel</button>
+      </div>
+    </div>
+    <aside class="side">
+      <h3>Microphone check</h3>
+      <p class="small mute" style="margin-top:0">Say a sentence after you press Test. You should see your words appear.</p>
+      <button class="btn dark" type="button" id="micTest">Test microphone</button>
+      <div class="meter" aria-hidden="true"><i id="micLevel"></i></div>
+      <div id="micOut" class="note small" aria-live="polite">Not tested yet.</div>
+      <h3 style="margin-top:22px">Before you start</h3>
+      <ul class="small" style="padding-left:18px;margin:0">
+        <li>Use the STAR shape: Situation, Task, Action, Result.</li>
+        <li>Aim for 1–2 minutes per answer.</li>
+        <li>You can edit the transcript before submitting if speech recognition mishears you.</li>
+        <li>Shortcut: press <b>Space</b> to start or stop the mic, <b>Ctrl+Enter</b> to submit.</li>
+      </ul>
+    </aside>
+  </form>
+</div></section>
+
+<!-- INTERVIEW -->
+
+<section class="view" id="v-interview"><div class="wrap">
+  <div class="room">
+    <div class="ivr" id="ivr">
+      <div class="who">
+        <svg id="avatar" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="32" fill="#0b3a46"/><path d="M18 24c0-10 6-15 14-15s14 5 14 15v4H18z" fill="#2b1d16"/><circle cx="32" cy="27" r="12" fill="#f2c9a8"/><circle cx="27.5" cy="25" r="1.6" fill="#2b1d16"/><circle cx="36.5" cy="25" r="1.6" fill="#2b1d16"/><rect class="mouth" x="28.5" y="32" width="7" height="2" rx="1" fill="#8a3b2a"/><path d="M12 62c3-13 12-18 20-18s17 5 20 18" fill="#ff6b4a"/></svg>
+        <div><b id="ivName">Jordan</b><span id="ivTitle">Hiring manager</span></div>
+      </div>
+      <div class="qmeta"><span id="qCount">Question 1 of 5</span><span id="qKind"></span></div>
+      <div class="prog"><i id="progBar"></i></div>
+      <div class="qbox" id="question" aria-live="polite">Getting ready…</div>
+      <div class="actions">
+        <button class="btn" id="repeatBtn" type="button">Repeat question</button>
+        <button class="btn" id="skipBtn" type="button">Skip</button>
+        <button class="btn" id="hideTr" type="button">Hide transcript</button>
+        <button class="btn" id="endBtn" type="button">End and get feedback</button>
+      </div>
+    </div>
+    <div class="ans">
+      <div class="microw">
+        <button class="mic" id="micBtn" type="button" aria-label="Start answering"><svg viewBox="0 0 24 24" fill="none" stroke="#1a0b06" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <div><div id="status">Listen to the question</div><div class="stats"><span>Time <b id="tTime">0:00</b></span><span>Words <b id="tWords">0</b></span><span id="liveFill" hidden>Fillers <b id="tFill">0</b></span><span id="livePace" hidden>Pace <b id="tPace">–</b> wpm</span></div></div>
+      </div>
+      <label class="lbl" for="answer" style="margin:0">Your answer <span class="mute small" style="font-weight:400">(transcribed live; edit it after you stop if needed)</span></label>
+      <textarea id="answer" placeholder="Your words will appear here as you speak."></textarea>
+      <div class="hint" id="hint" aria-live="polite"></div>
+      <div id="ivErr" class="note err" style="display:none" role="alert"></div>
+      <div class="actions"><button class="btn pri" id="doneBtn" type="button" disabled>Done answering</button><span class="small mute" style="align-self:center">Ctrl+Enter also submits</span></div>
+    </div>
+  </div>
+</div></section>
+
+<!-- THINKING overlay -->
+
+<div id="busy" role="status" aria-live="polite"><div><div class="spin"></div><b id="busyMsg">Working…</b><p class="small mute" id="busySub" style="margin:6px 0 0"></p></div></div>
+
+<!-- REPORT -->
+
+<section class="view" id="v-report">
+  <div class="rhead"><div class="wrap">
+    <div class="ring"><svg viewBox="0 0 120 120" width="150" height="150"><circle cx="60" cy="60" r="52" stroke="#ffffff26" stroke-width="12" fill="none"/><circle id="ringArc" cx="60" cy="60" r="52" stroke="#ff6b4a" stroke-width="12" fill="none" stroke-linecap="round" transform="rotate(-90 60 60)" stroke-dasharray="0 400"/></svg><b id="rScore">0</b></div>
+    <div><h1 id="rTitle" style="margin-bottom:.3em">Your interview report</h1><p id="rSub"></p><p id="rSummary" style="margin-top:10px;max-width:46em"></p></div>
+  </div></div>
+  <div class="wrap" style="padding-bottom:40px">
+    <div class="tiles" id="tiles"></div>
+    <h2>Top 3 things to fix</h2>
+    <p class="mute small" id="fixSrc" style="margin-top:-4px"></p>
+    <div class="fixes" id="fixes"></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;margin-bottom:24px">
+      <div><h3>Answer quality by question</h3><div class="bars" id="qBars"></div></div>
+      <div><h3>Filler words you used most</h3><div class="bars" id="fBars"></div></div>
+    </div>
+    <h2>Question by question</h2>
+    <p class="small mute" style="margin-top:-4px">Filler words are highlighted. ⏸ marks a pause of 3 seconds or more.</p>
+    <div id="qaList"></div>
+    
+    <div id="ratingBox">
+      <h2 style="margin:0 0 4px">Was this report useful?</h2>
+      <p class="small mute" style="margin:0">It is saved with this interview so improvements can be judged later.</p>
+      <div id="rateStars" role="group" aria-label="Report rating 1 to 5"><button type="button" data-v="1" aria-pressed="false">1</button><button type="button" data-v="2" aria-pressed="false">2</button><button type="button" data-v="3" aria-pressed="false">3</button><button type="button" data-v="4" aria-pressed="false">4</button><button type="button" data-v="5" aria-pressed="false">5</button></div>
+      <label class="lbl" for="rateComment" style="margin:0">Comment (optional)</label>
+      <textarea id="rateComment" maxlength="500" placeholder="What helped, what was wrong, what you wanted instead…"></textarea>
+      <div class="actions" style="margin-top:10px"><button class="btn pri" id="rateSave" type="button">Save rating</button></div>
+      <p id="rateMsg" aria-live="polite"></p>
+    </div>
+    <div class="actions" style="margin-top:20px">
+      <button class="btn pri" id="againBtn" type="button">Practice again</button>
+      <button class="btn" id="sameBtn" type="button">Retry the same questions</button>
+      <button class="btn" id="copyBtn" type="button">Copy report as text</button>
+    </div>
+    <p class="small mute" id="copyMsg" aria-live="polite"></p>
+    <p class="small mute">Note: speech recognition sometimes drops "um" and "uh", so your real filler count may be a bit higher than shown.</p>
+  </div>
+</section>
+
+<!-- HISTORY -->
+<section class="view" id="v-history"><div class="wrap" style="padding-block:32px">
+  <h2>Your past interviews</h2>
+  <p class="mute">Every interview is saved here in full, in this browser. Open one to read the transcript, the measures and the report again.</p>
+  <div id="histErr" class="note err" style="display:none" role="alert"></div>
+  <div id="histList"></div>
+</div></section>
+
+
+<!-- TEAM VIEW (T1, T2, T3) -->
+<section class="view" id="v-team"><div class="wrap" style="padding-block:32px">
+  <h2>Team view</h2>
+  <p class="mute" style="margin-top:0">Every interview from every account, including the ones a user deleted. Team and instructor accounts only.</p>
+  <div class="tiles" id="teamStats"></div>
+  <div class="actions" style="margin:18px 0 14px;align-items:center">
+    <select id="teamFilter" class="inp" style="max-width:210px;margin:0">
+      <option value="">All interviews</option>
+      <option value="completed">Completed</option>
+      <option value="ended_early">Ended early</option>
+      <option value="failed">Failed</option>
+      <option value="deleted">Deleted by the user</option>
+    </select>
+    <input id="teamQ" class="inp" style="max-width:260px;margin:0" placeholder="Filter by email or target role" aria-label="Filter interviews">
+    <a class="btn" id="teamExport" href="/api/team/export" download>Export all without audio</a>
+  </div>
+  <div id="teamErr" class="note err" style="display:none" role="alert"></div>
+  <div id="teamList"></div>
+</div></section>
+<!-- HELP -->
+
+<section class="view" id="v-help"><div class="wrap help">
+  <h2>How it works</h2>
+  <p>This is a practice tool for <b>behavioral interviews</b>: the "tell me about a time when…" questions most employers ask. One interviewer asks you a set of questions, listens to each answer, and may ask a follow-up if your answer leaves a gap (no result, unclear personal role, too vague). When you finish, you get a report.</p>
+  <h3>The flow</h3>
+  <ol><li>Go to <b>Practice</b>. Optionally add a target role, choose a length and style, and test your mic.</li><li>The interviewer reads the question. Press the coral mic button (or Space) and answer.</li><li>Press <b>Done answering</b>. You'll get either a follow-up or the next question.</li><li>Press <b>End and get feedback</b> at any time, or finish all questions, to see your report.</li></ol>
+  <h3>What the report measures</h3>
+  <table class="stack"><thead><tr><th>Metric</th><th>How it's measured</th><th>Good range</th></tr></thead><tbody>
+    <tr><td>Answer quality</td><td>Structure (Situation, Task, Action, Result), specifics and numbers, personal ownership ("I" vs "we"), and length</td><td>4–5 out of 5</td></tr>
+    <tr><td>Filler words</td><td>um, uh, like, you know, basically, actually, sort of, kind of, I mean, literally, and more, per 100 words</td><td>Under 3 per 100</td></tr>
+    <tr><td>Rambling</td><td>Answers over about 2.5 minutes or 330 words, plus repeated phrases</td><td>1–2 minutes</td></tr>
+    <tr><td>Pauses</td><td>Silences of 3+ seconds mid-answer, and how long you took to start</td><td>Few; start within 5 s</td></tr>
+    <tr><td>Pace</td><td>Words per minute while speaking</td><td>120–170 wpm</td></tr>
+  </tbody></table>
+  <h3>Questions</h3>
+  <details><summary>Which browsers support voice?</summary><p>Chrome and Edge on desktop and Android work best. Safari works on recent versions. Firefox doesn't support speech recognition, so use Typing mode there. If voice isn't available the app switches to typing and tells you.</p></details>
+  <details><summary>Who generates the follow-ups and feedback?</summary><p>When this page runs inside Claude, follow-ups, tailored questions and coaching notes come from Claude (the badge at the top says "Claude AI"). Anywhere else, a built-in rules engine checks your answer for missing parts of the STAR structure, vague impact, and "we" without "I", and asks a follow-up about the gap. Filler words, pauses and pace are always measured on your device.</p></details>
+  <details><summary>Is my audio recorded or stored?</summary><p>No audio is saved. Your browser's speech service turns speech into text. Transcripts and scores are saved only in this browser's local storage for the History page, and you can clear them there.</p></details>
+  <details><summary>The transcript has mistakes.</summary><p>After you stop the mic, the answer box becomes editable. Fix misheard words before pressing Done so the feedback is accurate.</p></details>
+  <details><summary>What's the STAR method?</summary><p><b>Situation</b>: set the scene briefly. <b>Task</b>: what you needed to achieve. <b>Action</b>: what <i>you</i> did, step by step (spend most of your time here). <b>Result</b>: what happened, ideally with a number, and what you learned.</p></details>
+  <p style="margin-top:20px"><button class="btn pri" data-go="setup">Start practicing</button></p>
+</div></section>
+
+
+<footer><div class="wrap">Interview simulator · Practice tool for behavioral interviews · Your data stays in your browser.</div></footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

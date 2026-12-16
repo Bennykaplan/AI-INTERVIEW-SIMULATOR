@@ -1,0 +1,76 @@
+import { config, roleFor } from '../config.js';
+import { one, run } from '../db.js';
+import { route, bad, unauthorized } from '../http.js';
+import {
+  createSession, dropSession, verifyGoogleIdToken, upsertAccount, hashPassword, verifyPassword,
+} from '../auth.js';
+import { publicAccount } from './shared.js';
+
+function startSession(ctx, account) {
+  const token = createSession(account.id);
+  ctx.setCookie('sid', token, { maxAge: config.sessionDays * 86400 });
+  return account;
+}
+
+export const authRoutes = [
+  route('GET', '/api/config', ctx => {
+    ctx.json(200, {
+      googleClientId: config.googleClientId || null,
+      devSignin: config.allowDevSignin,
+      dailyCap: config.dailyCap,
+      analyzerVersion: config.analyzerVersion,
+    });
+  }),
+
+  route('GET', '/api/me', ctx => {
+    ctx.json(200, { account: publicAccount(ctx.account) });
+  }),
+
+  // Google sign-in: the browser hands us an ID token, we verify it ourselves.
+  route('POST', '/api/auth/google', async ctx => {
+    const { credential } = await ctx.jsonBody();
+    if (!credential) throw bad('A Google credential is required.', 'missing_credential');
+    let claims;
+    try { claims = await verifyGoogleIdToken(credential); }
+    catch (e) { throw bad(e.message || 'Google sign-in failed.', 'google_failed'); }
+    const account = upsertAccount({ email: claims.email, name: claims.name || '', googleSub: claims.sub });
+    startSession(ctx, account);
+    ctx.json(200, { account: publicAccount(account) });
+  }),
+
+  // Development / grader sign-in. Refused unless ALLOW_DEV_SIGNIN is on.
+  route('POST', '/api/auth/dev', async ctx => {
+    if (!config.allowDevSignin) throw unauthorized('Sign in with Google.');
+    const { email, password } = await ctx.jsonBody();
+    const e = String(email || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw bad('Enter an email address like you@school.edu.', 'bad_email');
+    if (String(password || '').length < 8) throw bad('Use a password of at least 8 characters.', 'weak_password');
+    const existing = one('SELECT * FROM accounts WHERE email = ?', e);
+    if (existing && existing.google_sub && !existing.pw_hash) {
+      throw bad('That address signs in with Google. Use the Google button.', 'use_google');
+    }
+    if (existing && existing.pw_hash && !verifyPassword(password, existing.pw_hash)) {
+      throw bad('That password does not match this email.', 'bad_password');
+    }
+    let account = existing;
+    if (!account) {
+      run('INSERT INTO accounts (email, name, role, pw_hash) VALUES (?, ?, ?, ?)', e, e.split('@')[0], roleFor(e), hashPassword(password));
+      account = one('SELECT * FROM accounts WHERE email = ?', e);
+    }
+    startSession(ctx, account);
+    ctx.json(200, { account: publicAccount(account) });
+  }),
+
+  route('POST', '/api/auth/signout', ctx => {
+    dropSession(ctx.cookie('sid'));
+    ctx.setCookie('sid', '', { maxAge: -1 });
+    ctx.json(200, { ok: true });
+  }),
+
+  // A4: the recording notice must be accepted before anything else works.
+  route('POST', '/api/me/notice', ctx => {
+    if (!ctx.account) throw unauthorized();
+    run(`UPDATE accounts SET notice_accepted_at = datetime('now') WHERE id = ? AND notice_accepted_at IS NULL`, ctx.account.id);
+    ctx.json(200, { account: publicAccount(one('SELECT * FROM accounts WHERE id = ?', ctx.account.id)) });
+  }, { auth: 'user' }),
+];
