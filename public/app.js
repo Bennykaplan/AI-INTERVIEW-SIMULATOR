@@ -65,7 +65,7 @@ const api = {
 };
 
 /* ---------------- state ---------------- */
-let cfg = { dailyCap: 3, devSignin: false, googleClientId: null, ai: false };
+let cfg = { dailyCap: 3, devSignin: false, googleClientId: null, ai: false, guest: false };
 let account = null;
 const settings = Object.assign(
   { role: '', level: 'Entry level', len: 'std', style: 'balanced', focus: [], mode: 'voice', speakQ: true, autoListen: true, coach: false },
@@ -113,7 +113,7 @@ function paintAccount() {
   const chip = $('#acctChip');
   const out = $('#signOutBtn');
   if (account) {
-    chip.textContent = `${account.email}${account.isStaff ? ' · ' + account.role : ''}`;
+    chip.textContent = account.guest ? 'Guest' : `${account.email}${account.isStaff ? ' · ' + account.role : ''}`;
     out.hidden = false;
     $('#navTeam').hidden = !account.isStaff;
   } else {
@@ -133,8 +133,9 @@ function showSignin() {
   showErr('signinErr', '');
   $('#gsiWrap').style.display = cfg.googleClientId ? '' : 'none';
   $('#devWrap').style.display = cfg.devSignin ? '' : 'none';
+  $('#guestWrap').style.display = cfg.guest ? '' : 'none';
   if (cfg.googleClientId) mountGoogleButton();
-  else if (!cfg.devSignin) showErr('signinErr', 'This copy has no sign-in method configured. Set GOOGLE_CLIENT_ID or ALLOW_DEV_SIGNIN=1 on the server.');
+  else if (!cfg.devSignin && !cfg.guest) showErr('signinErr', 'This copy has no sign-in method configured. Set GOOGLE_CLIENT_ID or ALLOW_DEV_SIGNIN=1 on the server.');
 }
 function showNotice() { go('notice'); $('#noticeOk').checked = false; $('#noticeBtn').disabled = true; }
 
@@ -186,6 +187,17 @@ $('#devForm').addEventListener('submit', async e => {
   btn.disabled = true;
   try {
     const out = await api.post('/api/auth/dev', { email: $('#devEmail').value.trim(), password: $('#devPass').value });
+    await onSignedIn(out.account);
+  } catch (err) { showErr('signinErr', err.message); }
+  finally { btn.disabled = false; }
+});
+
+$('#guestBtn').addEventListener('click', async () => {
+  showErr('signinErr', '');
+  const btn = $('#guestBtn');
+  btn.disabled = true;
+  try {
+    const out = await api.post('/api/auth/guest');
     await onSignedIn(out.account);
   } catch (err) { showErr('signinErr', err.message); }
   finally { btn.disabled = false; }
