@@ -1,90 +1,64 @@
-# Deploying to Render
+# Deploying
 
-The app is one Node service: it serves the page **and** the API from the same origin. That matters
-— a split front end and API on two domains would make the session cookie third-party and the
-browser would throw it away. Do not put `public/` on Netlify with the API on Render.
+One Node service on **Render** (free plan) serves the page and the API from the same origin. All
+data lives in **Supabase**: rows in Postgres, answer audio in a private Storage bucket. Render's disk
+is wiped on every restart, so nothing is stored there. The server refuses to start on Render if the
+Supabase settings are missing.
 
 ```
 live:   https://interview-simulator.everchargeelectric.com
-render: https://interview-simulator.onrender.com
+render: https://<your-service>.onrender.com   (fallback address)
 local:  http://localhost:3000
 ```
 
-## 1. Create the service
+The step-by-step checklist with exact clicks is in
+[`TO-DO-ON-YOUR-SIDE.md`](TO-DO-ON-YOUR-SIDE.md). This file is the reference.
 
-Either import the blueprint (`render.yaml` → New → Blueprint → this repo) or create a Web Service
-by hand with:
+## Environment variables
 
-| Setting | Value |
-| --- | --- |
-| Runtime | Node |
-| Build command | `npm ci --omit=dev` |
-| Start command | `npm start` |
-| Health check path | `/healthz` |
-| Plan | **Starter, not Free** — a persistent disk needs a paid instance |
-| Disk | name `interview-data`, mount `/var/data`, 1 GB |
+| Key | Value | Secret? |
+| --- | --- | --- |
+| `NODE_ENV` | `production` | |
+| `NODE_VERSION` | `22` | |
+| `DATABASE_URL` | Supabase **session pooler** URI (`postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`) | yes |
+| `SUPABASE_URL` | `https://<ref>.supabase.co` | |
+| `SUPABASE_SERVICE_KEY` | Supabase `service_role` key (or a new `sb_secret_…` key) | yes |
+| `SUPABASE_BUCKET` | `answers` (a **private** bucket) | |
+| `ANTHROPIC_API_KEY` | Claude API key | yes |
+| `GOOGLE_CLIENT_ID` | `….apps.googleusercontent.com` | no (public) |
+| `TEAM_EMAILS` | comma-separated emails with the Team role | |
+| `INSTRUCTOR_EMAILS` | comma-separated emails with the Instructor role | |
+| `DAILY_CAP` | `3` | |
+| `CAP_TIMEZONE` | `America/New_York` | |
 
-Without the disk, the SQLite database and every answer recording live in the container's
-temporary filesystem and vanish on the next deploy or restart. If a paid instance is not an
-option, the alternative is Postgres (Supabase) plus object storage, which is a code change, not a
-setting.
+Optional: `MODEL_QUICK` (default `claude-haiku-5-5`, used for questions and follow-ups),
+`MODEL_DEFAULT` (default `claude-sonnet-5-5`, used for coaching), `AI_DAILY_CALLS` (per account,
+default 120), `ALLOW_GUEST=1` (emergency one-click guest sign-in; off by default because spec A1
+says Google is the only way in).
 
-## 2. Environment variables
+Roles are read from the email lists on every request, so adding someone is a dashboard edit, never
+a commit (A6).
 
-| Key | Value |
-| --- | --- |
-| `NODE_ENV` | `production` |
-| `DATA_DIR` | `/var/data` |
-| `DAILY_CAP` | `3` |
-| `ALLOW_DEV_SIGNIN` | `0` |
-| `GOOGLE_CLIENT_ID` | from the Google console (public, not a secret) |
-| `TEAM_EMAILS` | comma-separated, e.g. `you@school.edu,partner@school.edu` |
-| `INSTRUCTOR_EMAILS` | comma-separated, the instructor's address |
+## The schema
 
-Roles are read from those two lists on every request, so adding a classmate or the instructor is a
-dashboard edit, never a commit.
+Tables are created automatically on startup (`CREATE TABLE IF NOT EXISTS`): `accounts`,
+`sessions`, `interviews`, `turns`, `reports`, `ratings`, `ai_calls`. There is nothing to run in
+Supabase's SQL editor.
 
-## 3. Custom domain, before the Google client
-
-1. Service → Settings → Custom Domains → add `interview-simulator.everchargeelectric.com`.
-2. At the DNS provider add the CNAME Render shows you, then wait for **Certificate status:
-   Issued**. Sign-in fails with `origin_mismatch` until the certificate exists and the domain is
-   in the OAuth client.
-3. Open both addresses' `/healthz` — each must return `{"ok":true,...}`.
-
-## 4. Google OAuth client
-
-The exact console values are in `TO-DO-ON-YOUR-SIDE.md` §2. Short version:
-
-- **Authorised JavaScript origins** — all three, no trailing slash, no path:
-  ```
-  https://interview-simulator.everchargeelectric.com
-  https://interview-simulator.onrender.com
-  http://localhost:3000
-  ```
-- **Authorised redirect URIs — none.** The page receives a Google ID token and the server verifies
-  it against Google's published keys, so there is no callback and no client secret.
-- **Publishing status must be "In production."** In Testing, anyone not on the test-user list gets
-  *Access blocked*.
-
-## 5. After the first deploy
+## Checks after a deploy
 
 ```bash
 curl https://interview-simulator.everchargeelectric.com/healthz
-# {"ok":true,"db":"ok","uptime":12,"signIn":"google"}
+# {"ok":true,"db":"ok","dbKind":"postgres","storage":"supabase","ai":true,"uptime":12,"signIn":"google"}
 ```
 
-Then run the checklist in `TO-DO-ON-YOUR-SIDE.md` §5 by hand: sign in from a phone, run one full
-interview with voice, reopen it from History, rate it, delete it, and confirm Team view shows it.
+`dbKind` must be `postgres`, `storage` must be `supabase`, and `signIn` must be `google`. If
+`/healthz` returns 503 with `"db":"unreachable"`, the `DATABASE_URL` is wrong: check the password,
+and that it's the **session pooler** string.
 
-## Local development
+## Free-plan cold starts
 
-```bash
-npm ci
-npm run dev            # http://localhost:3000, email + password sign-in on
-npm test               # API tests over a temp database
-node test/ui.smoke.mjs http://localhost:3000   # real-browser checks (needs Chrome)
-```
-
-`npm run dev` seeds no accounts: sign in with any email and an 8+ character password, and use
-`team@example.com` when you want the Team tab.
+Render's free plan sleeps after 15 minutes without traffic, and the next visitor waits about a
+minute. To keep it awake while classmates are reviewing, create a free monitor at
+https://cron-job.org (or UptimeRobot) that requests `/healthz` every 10 minutes. One always-on
+service fits inside Render's free 750 hours a month.

@@ -5,6 +5,7 @@
 import {
   LENGTHS, STYLES, COMPS, BANK, ROLE_HINTS, OPENERS, TRANSITIONS, FILLERS, PAUSE_MS,
   words, fillerCounts, highlight, analyzeTurn, buildReport, quoteFrom, localFixes,
+  measuresOf, answerNote,
 } from './analyzer.js';
 
 /* ---------------- small helpers ---------------- */
@@ -89,7 +90,11 @@ function go(view) {
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === view));
   if (view === 'history') loadHistory();
   if (view === 'home') loadHome();
-  if (view === 'setup') { paintCap(); if (!capInfo) refreshCap(); }
+  if (view === 'setup') {
+    paintCap(); if (!capInfo) refreshCap();
+    const bn = $('#browserNote');
+    if (bn) { const ok = mic.available() && navigator.mediaDevices; bn.style.display = ok ? 'none' : 'block'; bn.textContent = ok ? '' : micErrorMsg('unsupported'); }
+  }
   if (view === 'team') loadTeam();
   window.scrollTo(0, 0);
 }
@@ -135,7 +140,7 @@ function showSignin() {
   $('#devWrap').style.display = cfg.devSignin ? '' : 'none';
   $('#guestWrap').style.display = cfg.guest ? '' : 'none';
   if (cfg.googleClientId) mountGoogleButton();
-  else if (!cfg.devSignin && !cfg.guest) showErr('signinErr', 'This copy has no sign-in method configured. Set GOOGLE_CLIENT_ID or ALLOW_DEV_SIGNIN=1 on the server.');
+  else if (!cfg.devSignin && !cfg.guest) showErr('signinErr', 'Sign-in is temporarily unavailable. Please try again in a few minutes.');
 }
 function showNotice() { go('notice'); $('#noticeOk').checked = false; $('#noticeBtn').disabled = true; }
 
@@ -276,6 +281,7 @@ const mic = {
     this.rec = r; this.wantOn = true;
     r.lang = 'en-US'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
     let started = false;
+    let failStart = null;
     r.onresult = ev => {
       let fin = '', inter = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -290,7 +296,7 @@ const mic = {
     r.onerror = ev => {
       const code = ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? 'denied'
         : ev.error === 'no-speech' ? 'nospeech' : ev.error === 'audio-capture' ? 'nomic' : ev.error;
-      if (!started) { this.on = false; this.wantOn = false; return; }
+      if (!started) { this.on = false; this.wantOn = false; if (failStart) failStart({ code }); return; }
       if (code === 'nospeech' || code === 'aborted') return;   // onend restarts it
       this.on = false; this.wantOn = false;
       this.onError && this.onError({ code });
@@ -301,6 +307,7 @@ const mic = {
       this.on = false;
     };
     await new Promise((resolve, reject) => {
+      failStart = reject;
       r.onstart = () => { started = true; resolve(); };
       try { r.start(); } catch (e) { reject({ code: 'failed' }); }
       setTimeout(() => { if (!started) { try { r.abort(); } catch { /* noop */ } reject({ code: 'timeout' }); } }, 6000);
@@ -316,12 +323,12 @@ const mic = {
 };
 function micErrorMsg(code) {
   return ({
-    denied: 'Microphone access was blocked. Allow the microphone in the address bar, then try again.',
-    unsupported: 'This browser cannot transcribe speech. Use Chrome, Edge or Safari, or switch to typing.',
-    nomic: 'No microphone was found. Plug one in, or switch to typing.',
+    denied: 'Microphone access is blocked, so the interview cannot start. To allow it: click the lock or settings icon at the left of the address bar, set Microphone to Allow, then reload the page. On a Mac, also check System Settings → Privacy & Security → Microphone and switch your browser on.',
+    unsupported: 'This browser cannot transcribe speech, so the interview cannot start here. Use a current version of Chrome, Edge or Safari on a laptop or desktop.',
+    nomic: 'No microphone was found. Plug one in (or turn on your headset), then press Test microphone.',
     network: 'Speech recognition needs a network connection and could not reach it. Check your connection and try again.',
     timeout: 'The microphone did not start in time. Press the mic again.',
-    failed: 'The microphone could not start. Press the mic again, or switch to typing.',
+    failed: 'The microphone could not start. Press the mic again.',
     nospeech: 'Nothing was heard. Press the mic and start talking.',
   })[code] || 'The microphone stopped working. Press the mic to start again.';
 }
@@ -362,32 +369,42 @@ const rack = {
   },
 };
 
+/** Prove the microphone works before an interview can start. Returns an error code or null. */
+async function checkMicrophone() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'unsupported';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(t => t.stop());
+    return null;
+  } catch (e) {
+    if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) return 'denied';
+    if (e && (e.name === 'NotFoundError' || e.name === 'OverconstrainedError')) return 'nomic';
+    return 'failed';
+  }
+}
+
 /* ---------------- setup form ---------------- */
 $('#lenOpts').innerHTML = LENGTHS.map(l => `<label class="opt"><input type="radio" name="len" value="${l.id}"><span><b>${l.b}</b><small>${l.s}</small></span></label>`).join('');
-$('#styleOpts').innerHTML = STYLES.map(s => `<label class="opt"><input type="radio" name="style" value="${s.id}"><span><b>${s.b}</b><small>${s.s}</small></span></label>`).join('');
 $('#focusChips').innerHTML = Object.entries(COMPS).map(([k, v]) => `<label><input type="checkbox" name="focus" value="${k}"><span>${v}</span></label>`).join('');
 
 function settingsToForm() {
   $('#role').value = settings.role;
   $('#level').value = settings.level;
   $$('input[name=len]').forEach(i => { i.checked = i.value === settings.len; });
-  $$('input[name=style]').forEach(i => { i.checked = i.value === settings.style; });
   $$('input[name=focus]').forEach(i => { i.checked = settings.focus.includes(i.value); });
-  $$('input[name=mode]').forEach(i => { i.checked = i.value === settings.mode; });
   $('#speakQ').checked = settings.speakQ;
   $('#autoListen').checked = settings.autoListen;
-  $('#coach').checked = settings.coach;
 }
 function formToSettings() {
   settings.role = $('#role').value.trim().slice(0, 80);
   settings.level = $('#level').value;
   settings.len = ($$('input[name=len]').find(i => i.checked) || {}).value || 'std';
-  settings.style = ($$('input[name=style]').find(i => i.checked) || {}).value || 'balanced';
+  settings.style = 'balanced';
   settings.focus = $$('input[name=focus]').filter(i => i.checked).map(i => i.value);
-  settings.mode = ($$('input[name=mode]').find(i => i.checked) || {}).value || 'voice';
+  settings.mode = 'voice';
   settings.speakQ = $('#speakQ').checked;
   settings.autoListen = $('#autoListen').checked;
-  settings.coach = $('#coach').checked;
+  settings.coach = false; // F1/I5: no feedback or scores during the interview
   localStorage.setItem('ivs.settings', JSON.stringify(settings));
 }
 settingsToForm();
@@ -414,7 +431,7 @@ let testing = false;
 $('#micTest').addEventListener('click', async () => {
   const out = $('#micOut');
   if (testing) { testing = false; await mic.stop(); $('#micTest').textContent = 'Test microphone'; out.textContent = 'Stopped.'; return; }
-  if (!mic.available()) { out.textContent = 'This browser cannot transcribe speech. Use Chrome, Edge or Safari, or pick Typing mode below.'; return; }
+  if (!mic.available()) { out.textContent = micErrorMsg('unsupported'); return; }
   mic.reset();
   try {
     testing = true; $('#micTest').textContent = 'Stop test'; out.textContent = 'Say a sentence…';
@@ -449,12 +466,12 @@ $('#setupForm').addEventListener('submit', async e => {
     return;
   }
   if (testing) { testing = false; await mic.stop(); $('#micTest').textContent = 'Test microphone'; }
-  let mode = settings.mode;
-  let note = '';
-  if (mode === 'voice' && !mic.available()) {
-    mode = 'type';
-    note = 'This browser cannot transcribe speech, so the interview is in typing mode. Chrome, Edge and Safari support voice.';
-  }
+  // Answers are by voice only (I2): no working microphone, no interview (failure cases).
+  const mode = 'voice';
+  const note = '';
+  if (!mic.available()) { showErr('setupErr', micErrorMsg('unsupported')); return; }
+  const micProblem = await checkMicrophone();
+  if (micProblem) { showErr('setupErr', micErrorMsg(micProblem)); $('#micOut').textContent = micErrorMsg(micProblem); return; }
   const n = (LENGTHS.find(l => l.id === settings.len) || LENGTHS[1]).n;
   const btn = $('#startBtn');
   btn.disabled = true;
@@ -471,7 +488,7 @@ $('#setupForm').addEventListener('submit', async e => {
     if (!plan) plan = buildPlan(n);
     const out = await api.post('/api/interviews', {
       role: settings.role, level: settings.level, length: settings.len,
-      style: settings.style, mode, plan,
+      style: 'balanced', mode, plan,
     });
     capInfo = out.cap || capInfo;
     busy(false);
@@ -487,7 +504,7 @@ $('#setupForm').addEventListener('submit', async e => {
 
 /* ---------------- interview ---------------- */
 function startInterview(id, plan, serverPlan, mode, note) {
-  const style = STYLES.find(s => s.id === settings.style) || STYLES[1];
+  const style = STYLES[0];
   iv = {
     id, plan: serverPlan && serverPlan.length === plan.length ? serverPlan : plan,
     idx: 0, fuCount: 0, turns: [], cur: null, ord: 0, done: false,
@@ -503,10 +520,9 @@ function startInterview(id, plan, serverPlan, mode, note) {
   askNext(true);
 }
 function setAnswerMode() {
-  const voice = iv.mode === 'voice';
-  $('#micBtn').style.display = voice ? '' : 'none';
-  $('#answer').readOnly = false;
-  $('#answer').placeholder = voice ? 'Press the mic and start talking. Your words appear here.' : 'Type your answer here.';
+  $('#micBtn').style.display = '';
+  $('#answer').readOnly = true; // I2: the transcript is what you said, never typed
+  $('#answer').placeholder = 'Press the mic and start talking. Your words appear here.';
 }
 function progress() {
   const total = iv.plan.length;
@@ -526,7 +542,7 @@ async function ask(q, kind, comp, lead) {
   $('#question').textContent = q;
   iv.cur = { q, kind, comp, qi: iv.idx, answer: '', voice: iv.mode === 'voice', pauses: [], askedAt: Date.now(), ord: iv.turns.length, fuType: kind === 'follow' ? iv._lastFuType : null };
   iv.ord = iv.turns.length;
-  $('#answer').readOnly = false;
+  $('#answer').readOnly = true;
   showErr('ivErr', '');
   mic.reset();
   $('#answer').value = '';
@@ -537,20 +553,14 @@ async function ask(q, kind, comp, lead) {
   const mine = iv.cur;
   await speak((lead || '') + q);
   if (iv.cur !== mine || iv.done) return;
-  if (iv.mode === 'voice') {
-    setStatus('ready');
-    if (settings.autoListen && mic.available()) startListening(true);
-  } else {
-    setStatus('typing');
-    $('#answer').focus();
-    $('#doneBtn').disabled = false;
-  }
+  setStatus('ready');
+  if (settings.autoListen && mic.available()) startListening(true);
 }
 function setStatus(s) {
   const m = {
     speaking: 'Interviewer is speaking…', ready: 'Press the mic to answer',
     live: 'Listening… press Done answering when you finish',
-    paused: 'Microphone paused. Edit your answer or press the mic to continue',
+    paused: 'Microphone paused. Press the mic to continue, or Done answering',
     typing: 'Type your answer', thinking: 'Interviewer is thinking…',
   };
   $('#status').textContent = m[s] || s;
@@ -608,7 +618,7 @@ async function startListening(auto) {
   mic.interim = '';
   mic.onUpdate = updateLive;
   mic.onActivity = onActivity;
-  mic.onError = e => { setStatus('paused'); $('#answer').readOnly = false; showErr('ivErr', micErrorMsg(e.code)); };
+  mic.onError = e => { setStatus('paused'); showErr('ivErr', micErrorMsg(e.code)); };
   const rec = rack.start(iv.ord);
   try {
     const p = mic.start();
@@ -621,20 +631,15 @@ async function startListening(auto) {
     startTick();
     $('#doneBtn').disabled = false;
   } catch (e) {
-    $('#answer').readOnly = false;
     setStatus('ready');
-    if (auto && (e.code === 'denied' || e.code === 'timeout')) { showErr('ivErr', 'Press the mic button to start answering.'); return; }
+    if (auto && e.code === 'timeout') { showErr('ivErr', 'Press the mic button to start answering.'); return; }
     showErr('ivErr', micErrorMsg(e.code));
-    if (e.code === 'unsupported' || e.code === 'denied' || e.code === 'nomic') {
-      iv.mode = 'type'; setAnswerMode(); setStatus('typing'); $('#doneBtn').disabled = false;
-    }
   } finally { rec.then(ok => { if (!ok) rack.discard(); }); }
 }
 async function pauseListening() {
   await mic.stop();
   inPause = false;
   $('#answer').value = mic.text();
-  $('#answer').readOnly = false;
   setStatus('paused');
   updateLive();
 }
@@ -649,28 +654,12 @@ $('#answer').addEventListener('input', () => {
   const c = iv && iv.cur;
   if (c && !c.listenAt) c.listenAt = Date.now();
   if (c && !c.firstWordAt) c.firstWordAt = Date.now();
-  if (c && iv.mode === 'type') startTick();
   updateLive();
 });
 $('#repeatBtn').addEventListener('click', async () => {
   if (!iv || !iv.cur) return;
   if (mic.on) await pauseListening();
   speak(iv.cur.q);
-});
-$('#skipBtn').addEventListener('click', async () => {
-  if (!iv || iv.done) return;
-  stopSpeaking();
-  if (mic.on) await mic.stop();
-  rack.discard();
-  clearInterval(tick);
-  const c = iv.cur;
-  if (c && c.kind === 'main') {
-    const ord = iv.turns.length;
-    iv.turns.push(Object.assign(c, { answer: '', skipped: true, endedAt: Date.now() }));
-    saveTurn(iv.turns[iv.turns.length - 1], ord).catch(() => {});
-  }
-  iv.idx++;
-  askNext(false);
 });
 $('#endBtn').addEventListener('click', async () => {
   if (!iv || iv.done) return;
@@ -703,7 +692,7 @@ async function saveTurn(turn, ord, blob) {
     ord, qi: turn.qi, kind: turn.kind, comp: turn.comp, question: turn.q,
     answer: turn.answer || '', skipped: !!turn.skipped,
     timeToStartMs: turn.firstWordAt && turn.listenAt ? Math.max(0, turn.firstWordAt - turn.listenAt) : null,
-    answerMs: turn.endedAt && turn.listenAt ? Math.max(0, turn.endedAt - turn.listenAt) : null,
+    answerMs: turn.endedAt && (turn.firstWordAt || turn.listenAt) ? Math.max(0, turn.endedAt - (turn.firstWordAt || turn.listenAt)) : null,
     pauses: turn.pauses || [],
   };
   await api.put(`/api/interviews/${iv.id}/turns`, body);
@@ -721,10 +710,12 @@ async function submitAnswer() {
     stopSpeaking();
     if (mic.on) await mic.stop();
     clearInterval(tick);
-    const text = (mic.text() && $('#answer').readOnly ? mic.text() : $('#answer').value).trim();
+    const text = (mic.text() || $('#answer').value).trim();
     if (!text) {
-      showErr('ivErr', 'Your answer is empty. Press the mic and speak, type something, or press Skip.');
-      setStatus(iv.mode === 'voice' ? 'ready' : 'typing');
+      // Failure case: nothing was transcribed. Never move on with an empty answer.
+      rack.discard();
+      showErr('ivErr', 'Nothing was transcribed. Please repeat your answer: press the mic and speak, then press Done answering.');
+      setStatus('ready');
       return;
     }
     showErr('ivErr', '');
@@ -745,7 +736,6 @@ async function submitAnswer() {
       return;
     }
     const fu = iv.fuCount < iv.style.maxFU ? await getFollowUp() : null;
-    $('#answer').readOnly = false;
     if (iv.done) return;
     if (fu) { iv.fuCount++; iv._lastFuType = fu[0]; await ask(fu[1], 'follow', c.comp, ''); }
     else { iv.idx++; askNext(false); }
@@ -778,8 +768,17 @@ function ruleFollowUp() {
   if (['failure', 'feedback', 'conflict'].includes(comp) && !/\b(learn|differently|next time|now i|since then|taught me)\b/i.test(all)) {
     cands.push(['learn', 'Looking back, what would you do differently?']);
   }
+  // I3 / acceptance check 4: pick up a specific name or number the candidate said.
+  const num = all.match(/\b(\d[\d,.]*\s*(?:%|percent|people|users|students|customers|hours|days|weeks|months|dollars|k\b)?)/i);
+  const stop = /^(I|The|We|My|Our|And|But|So|Then|When|After|Before|This|That|They|There|It|In|On|At|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|January|February|March|April|May|June|July|August|September|October|November|December)$/;
+  const names = [...all.matchAll(/[^.!?]\s+([A-Z][a-z]{2,}(?:\s[A-Z][a-z]{2,})?)/g)].map(m => m[1]).filter(n => !stop.test(n.split(' ')[0]));
+  if (num) cands.splice(1, 0, ['detail', `You mentioned ${num[1].trim()}. How did you arrive at that, and what did it mean for the outcome?`]);
+  else if (names.length) cands.splice(1, 0, ['detail', `You mentioned ${names[0]}. What was their part in this, and how did you work with them?`]);
   const c = cands.find(x => !asked.has(x[0]));
-  return c || null;
+  if (c) return c;
+  // The first follow-up is required (I3), even when the answer covered the basics.
+  if (iv.fuCount < (iv.style.minFU || 0)) return ['reflect', 'What did you learn from that experience, and how have you used it since?'];
+  return null;
 }
 
 /** Claude's follow-up when the server has AI; the rules engine otherwise, or if Claude is slow or fails. */
@@ -787,9 +786,11 @@ async function getFollowUp() {
   if (cfg.ai) {
     const exchange = groupText(iv.idx).map(t => ({ q: t.q, answer: t.answer }));
     try {
-      const out = await withTimeout(api.post(`/api/interviews/${iv.id}/ai/followup`, { exchange, style: iv.style.id }), 14000);
+      // I4: the interviewer must start speaking within 5 seconds, so a slow AI hands over to the rules.
+      const required = iv.fuCount < (iv.style.minFU || 0);
+      const out = await withTimeout(api.post(`/api/interviews/${iv.id}/ai/followup`, { exchange, style: iv.style.id, required }), 4000);
       if (out && typeof out.followUp === 'string' && out.followUp) return ['ai', out.followUp];
-      if (out && out.followUp === null) return null;
+      if (out && out.followUp === null && !required) return null;
     } catch { /* fall through to rules */ }
   }
   return ruleFollowUp();
@@ -805,11 +806,11 @@ async function aiCoach(rep, id) {
     measures: { fillers: rep.f.total, fillRate: +rep.fillRate.toFixed(1), topFillers: top, longAnswers: rep.long.length, pauses: rep.pauses.length, voice: rep.voice, wpm: rep.avgWpm },
   };
   try {
-    const out = await withTimeout(api.post(`/api/interviews/${id}/ai/coach`, body), 65000);
+    const out = await withTimeout(api.post(`/api/interviews/${id}/ai/coach`, body), 55000);
     if (viewing !== id) return; // the user moved on to another report
     rep.summary = out.summary;
     out.perAnswer.forEach((p, i) => { if (rep.groups[i]) rep.groups[i].ai = p; });
-    rep.fixes = out.top3;
+    rep.fixes = out.top3.map(f => Object.assign(f, { where: f.answer && rep.groups[f.answer - 1] ? `Q${rep.groups[f.answer - 1].qi + 1}` : (f.where || '') }));
     rep.aiFixes = true;
     renderReport(rep);
     try { await api.put(`/api/interviews/${id}/report`, { payload: rep }); } catch { /* shown already; next open re-renders the rules version */ }
@@ -889,7 +890,7 @@ function renderReport(r, data) {
 
   const fixes = r.fixes || [];
   $('#fixSrc').textContent = r.aiFixes ? 'Written by the AI coach from your transcript and the measurements.' : 'Ranked by how much each one would raise your score.';
-  $('#fixes').innerHTML = fixes.map((f, i) => `<div class="fix"><span class="n">${i + 1}</span><h3>${esc(f.title)}</h3><p>${esc(f.why)}</p><p><b>Try this:</b> ${esc(f.how)}</p>${f.ex ? `<q>${esc(f.ex)}</q>` : ''}</div>`).join('');
+  $('#fixes').innerHTML = fixes.map((f, i) => `<div class="fix"><span class="n">${i + 1}</span><h3>${esc(f.title)}</h3><p>${esc(f.why)}</p><p><b>Try this:</b> ${esc(f.how)}</p>${f.ex ? `<q>${esc(f.ex)}</q>` : ''}${f.where ? `<p class="small mute" style="margin:8px 0 0">See ${esc(f.where)}</p>` : ''}</div>`).join('');
 
   $('#qBars').innerHTML = r.groups.map((g, i) => `<div><span>Q${g.qi + 1} ${esc(COMPS[g.comp] || '')}</span><i style="width:${g.sc.score5 / 5 * 100}%"></i><b>${g.sc.score5}</b></div>`).join('');
   const fe = Object.entries(r.f.c).sort((a, b) => b[1] - a[1]).slice(0, 6);
@@ -921,19 +922,32 @@ function renderReport(r, data) {
       const audio = ord != null
         ? `<audio controls preload="none" src="/api/interviews/${encodeURIComponent(viewing)}/turns/${ord}/audio" style="width:100%;max-width:420px;margin:6px 0 10px"></audio>`
         : '<p class="small mute" style="margin:0 0 8px">No recording of this answer.</p>';
-      const text = `<div class="tr">${highlight(t.answer)}${pauseStr}</div>`;
+      const text = `<div class="tr">${highlight(t.answer)}${pauseStr}</div>${measureRow(t.m || measuresOf(t, g.turns.map(x => x.answer).join(' ')))}`;
       return t.kind === 'main'
         ? `${audio}${text}`
         : `<p class="small" style="margin:12px 0 6px"><b>Follow-up:</b> ${esc(t.q)}</p>${audio}${text}`;
     }).join('');
+    const note = `<p class="anote">${esc(g.note || answerNote(g))}</p>`;
     const coach = g.ai && g.ai.feedback ? `<div class="coachnote"><b>Coach:</b> ${esc(g.ai.feedback)}${g.ai.stronger ? `<br><b>Stronger opening:</b> <i>“${esc(g.ai.stronger)}”</i>` : ''}</div>` : '';
     return `<div class="qa"><h3>Q${g.qi + 1}. ${esc(g.q)}</h3>
       <div class="star">${tags}<span>Score ${g.ai && g.ai.score ? g.ai.score : sc.score5}/5</span></div>
-      <p class="small mute" style="margin:0 0 8px">${esc(meta)}</p>${coach}${body}</div>`;
+      <p class="small mute" style="margin:0 0 8px">${esc(meta)}</p>${note}${coach}${body}</div>`;
   }).join('');
 
   $('#rateStars').style.display = '';
   window._lastReport = r;
+}
+
+/** F3: the four measures for one answer, with flags. */
+function measureRow(m) {
+  const sec = ms => ms == null ? '–' : ms >= 60000 ? fmtTime(ms) : `${Math.round(ms / 1000)}s`;
+  const cell = (label, value, flag, hint) => `<span class="ms${flag ? ' flag' : ''}"><small>${esc(label)}</small><b>${esc(value)}</b>${flag ? `<em>${esc(hint)}</em>` : ''}</span>`;
+  return `<div class="measures">
+    ${cell('Filler words', `${m.fillers}${m.fillersPerMin != null ? ` · ${m.fillersPerMin}/min` : ''}`, m.fillerFlag, 'Over 5 per minute')}
+    ${cell('Answer length', sec(m.lengthMs), m.lengthFlag, m.lengthMs != null && m.lengthMs < 30000 ? 'Under 30 seconds' : 'Over 2 minutes')}
+    ${cell('Rambling', m.rambling ? m.rambling.why : 'No', !!m.rambling, m.rambling ? m.rambling.quote : '')}
+    ${cell('Time to start', sec(m.startMs), m.startFlag, 'Over 10 seconds')}
+  </div>`;
 }
 
 /* rating (F5) */
@@ -983,6 +997,7 @@ async function openSession(id) {
     const turns = (d.turns || []).filter(t => t.answer).map(t => ({
       q: t.question, kind: t.kind, comp: t.comp, qi: t.qi, answer: t.answer, voice: true,
       listenAt: 0, firstWordAt: t.timeToStartMs || 0, endedAt: (t.timeToStartMs || 0) + (t.answerMs || 0),
+      timeToStartMs: t.timeToStartMs, answerMs: t.answerMs,
       pauses: t.pauses || [],
     }));
     if (!turns.length) {
@@ -993,7 +1008,7 @@ async function openSession(id) {
     }
     payload = buildReport({
       turns, plan: d.plan, role: d.interview.role, level: d.interview.level,
-      style: STYLES.find(s => s.id === d.interview.style) || STYLES[1],
+      style: STYLES.find(s => s.id === d.interview.style) || STYLES[0],
       mode: d.interview.mode, started: Date.now(),
     });
     payload.sid = id;
@@ -1015,7 +1030,7 @@ $('#copyBtn').addEventListener('click', async () => {
     `Overall ${r.overall}/100 · Answer quality ${r.qual.toFixed(1)}/5 · Fillers ${r.fillRate.toFixed(1)}/100 words · Long answers ${r.long.length}`,
     '', 'TOP 3 THINGS TO FIX',
   ];
-  (r.fixes || []).forEach((f, i) => lines.push(`${i + 1}. ${f.title} – ${f.why} Try this: ${f.how}`));
+  (r.fixes || []).forEach((f, i) => lines.push(`${i + 1}. ${f.title}${f.where ? ` (${f.where})` : ''} – ${f.why} Try this: ${f.how}`));
   lines.push('', 'ANSWERS');
   r.groups.forEach(g => {
     lines.push(`Q${g.qi + 1}. ${g.q} (score ${g.sc.score5}/5)`);
@@ -1087,6 +1102,8 @@ document.addEventListener('click', e => {
     if (!delArmed.has(id)) {
       delArmed.add(id);
       d.textContent = 'Confirm delete';
+      d.title = 'Removes it from your History. The team keeps its copy, as the recording notice said.';
+      showErr(current === 'history' ? 'histErr' : 'homeErr', 'Press Confirm delete to remove it from your History. The team and instructor keep their copy (see the recording notice).');
       setTimeout(() => {
         if (delArmed.delete(id)) {
           const still = document.querySelector(`[data-del="${id}"]`);
@@ -1097,7 +1114,7 @@ document.addEventListener('click', e => {
     }
     delArmed.delete(id);
     api.del(`/api/interviews/${id}`)
-      .then(() => { if (current === 'history') loadHistory(); else loadHome(); })
+      .then(() => { showErr('histErr', ''); if (current === 'history') loadHistory(); else loadHome(); })
       .catch(err => showErr('histErr', err.message));
     return;
   }

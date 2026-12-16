@@ -1,5 +1,4 @@
-import path from 'node:path';
-import { config, isStaff } from '../config.js';
+import { isStaff } from '../config.js';
 import { one } from '../db.js';
 import { forbidden, notfound } from '../http.js';
 
@@ -16,8 +15,8 @@ export function publicAccount(a) {
 }
 
 /** The interview, if this account may see it. Owners see their own; staff see everything. */
-export function interviewFor(ctx, id, { allowDeleted = false, write = false } = {}) {
-  const iv = one('SELECT * FROM interviews WHERE id = ?', String(id));
+export async function interviewFor(ctx, id, { allowDeleted = false, write = false } = {}) {
+  const iv = await one('SELECT * FROM interviews WHERE id = ?', String(id));
   if (!iv) throw notfound('That interview does not exist.');
   const owns = iv.account_id === ctx.account.id;
   const staff = isStaff(ctx.account.role);
@@ -25,12 +24,6 @@ export function interviewFor(ctx, id, { allowDeleted = false, write = false } = 
   if (write && !owns) throw forbidden('Only the person who gave this interview can change it.');
   if (iv.deleted_at && !staff && !allowDeleted) throw notfound('That interview was deleted.');
   return iv;
-}
-
-export function audioFile(rel) {
-  if (!rel) return null;
-  const abs = path.join(config.dataDir, 'audio', path.basename(rel));
-  return abs.startsWith(path.join(config.dataDir, 'audio')) ? abs : null;
 }
 
 export function audioName(interviewId, ord, ext) {

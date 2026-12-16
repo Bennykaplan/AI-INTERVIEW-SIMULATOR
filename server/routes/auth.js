@@ -1,5 +1,6 @@
 import { config, roleFor } from '../config.js';
-import { one, run } from '../db.js';
+import { one, run, dbKind } from '../db.js';
+import { storageKind } from '../storage.js';
 import crypto from 'node:crypto';
 import { route, bad, unauthorized, HttpError } from '../http.js';
 import {
@@ -13,20 +14,20 @@ function clientIp(ctx) {
   return fwd || ctx.req.socket.remoteAddress || 'unknown';
 }
 
-function startSession(ctx, account) {
-  const token = createSession(account.id);
+async function startSession(ctx, account) {
+  const token = await createSession(account.id);
   ctx.setCookie('sid', token, { maxAge: config.sessionDays * 86400 });
   return account;
 }
 
 export const authRoutes = [
   // Health check for the host. No session, no data, no cost.
-  route('GET', '/healthz', ctx => {
+  route('GET', '/healthz', async ctx => {
     let db = 'ok';
-    try { one('SELECT 1 AS x'); } catch { db = 'unreachable'; }
+    try { await one('SELECT 1 AS x'); } catch (e) { db = 'unreachable'; console.error('[healthz]', e.message); }
     const ok = db === 'ok';
     ctx.json(ok ? 200 : 503, {
-      ok, db, uptime: Math.round(process.uptime()),
+      ok, db, dbKind, storage: storageKind, ai: !!config.anthropicKey, uptime: Math.round(process.uptime()),
       signIn: config.googleClientId ? 'google' : (config.allowDevSignin ? 'dev' : 'none'),
     });
   }),
@@ -53,8 +54,8 @@ export const authRoutes = [
     let claims;
     try { claims = await verifyGoogleIdToken(credential); }
     catch (e) { throw bad(e.message || 'Google sign-in failed.', 'google_failed'); }
-    const account = upsertAccount({ email: claims.email, name: claims.name || '', googleSub: claims.sub });
-    startSession(ctx, account);
+    const account = await upsertAccount({ email: claims.email, name: claims.name || '', googleSub: claims.sub });
+    await startSession(ctx, account);
     ctx.json(200, { account: publicAccount(account) });
   }),
 
@@ -65,7 +66,7 @@ export const authRoutes = [
     const e = String(email || '').trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw bad('Enter an email address like you@school.edu.', 'bad_email');
     if (String(password || '').length < 8) throw bad('Use a password of at least 8 characters.', 'weak_password');
-    const existing = one('SELECT * FROM accounts WHERE email = ?', e);
+    const existing = await one('SELECT * FROM accounts WHERE email = ?', e);
     if (existing && existing.google_sub && !existing.pw_hash) {
       throw bad('That address signs in with Google. Use the Google button.', 'use_google');
     }
@@ -74,15 +75,15 @@ export const authRoutes = [
     }
     let account = existing;
     if (!account) {
-      run('INSERT INTO accounts (email, name, role, pw_hash) VALUES (?, ?, ?, ?)', e, e.split('@')[0], roleFor(e), hashPassword(password));
-      account = one('SELECT * FROM accounts WHERE email = ?', e);
+      await run('INSERT INTO accounts (email, name, role, pw_hash) VALUES (?, ?, ?, ?)', e, e.split('@')[0], roleFor(e), hashPassword(password));
+      account = await one('SELECT * FROM accounts WHERE email = ?', e);
     }
-    startSession(ctx, account);
+    await startSession(ctx, account);
     ctx.json(200, { account: publicAccount(account) });
   }),
 
   // Guest: a fresh account with no email of its own, for trying the app without Google.
-  route('POST', '/api/auth/guest', ctx => {
+  route('POST', '/api/auth/guest', async ctx => {
     if (!config.allowGuest) throw unauthorized('Guest access is turned off. Sign in with Google.');
     const day = new Date().toISOString().slice(0, 10);
     const ip = clientIp(ctx);
@@ -92,22 +93,22 @@ export const authRoutes = [
     }
     guestIps.set(ip, g && g.day === day ? { day, n: g.n + 1 } : { day, n: 1 });
     const email = `guest-${crypto.randomBytes(6).toString('hex')}@guest.invalid`;
-    run('INSERT INTO accounts (email, name, role) VALUES (?, ?, ?)', email, 'Guest', 'user');
-    const account = one('SELECT * FROM accounts WHERE email = ?', email);
-    startSession(ctx, account);
+    await run('INSERT INTO accounts (email, name, role) VALUES (?, ?, ?)', email, 'Guest', 'user');
+    const account = await one('SELECT * FROM accounts WHERE email = ?', email);
+    await startSession(ctx, account);
     ctx.json(200, { account: publicAccount(account) });
   }),
 
-  route('POST', '/api/auth/signout', ctx => {
-    dropSession(ctx.cookie('sid'));
+  route('POST', '/api/auth/signout', async ctx => {
+    await dropSession(ctx.cookie('sid'));
     ctx.setCookie('sid', '', { maxAge: -1 });
     ctx.json(200, { ok: true });
   }),
 
   // A4: the recording notice must be accepted before anything else works.
-  route('POST', '/api/me/notice', ctx => {
+  route('POST', '/api/me/notice', async ctx => {
     if (!ctx.account) throw unauthorized();
-    run(`UPDATE accounts SET notice_accepted_at = datetime('now') WHERE id = ? AND notice_accepted_at IS NULL`, ctx.account.id);
-    ctx.json(200, { account: publicAccount(one('SELECT * FROM accounts WHERE id = ?', ctx.account.id)) });
+    await run(`UPDATE accounts SET notice_accepted_at = now() WHERE id = ? AND notice_accepted_at IS NULL`, ctx.account.id);
+    ctx.json(200, { account: publicAccount(await one('SELECT * FROM accounts WHERE id = ?', ctx.account.id)) });
   }, { auth: 'user' }),
 ];

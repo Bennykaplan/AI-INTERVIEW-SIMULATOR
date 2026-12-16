@@ -40,7 +40,7 @@ Return JSON only: {"questions":[{"q":"...","comp":"id"}]}`;
 
   // I3: one follow-up about what the candidate actually said, or none.
   route('POST', '/api/interviews/:id/ai/followup', async ctx => {
-    const iv = interviewFor(ctx, ctx.params.id, { write: true });
+    const iv = await interviewFor(ctx, ctx.params.id, { write: true });
     const b = await ctx.jsonBody();
     const exchange = (Array.isArray(b.exchange) ? b.exchange : []).slice(0, 4)
       .map(t => ({ q: s(t.q, 400), a: s(t.answer, 6000) })).filter(t => t.q && t.a);
@@ -50,9 +50,11 @@ Return JSON only: {"questions":[{"q":"...","comp":"id"}]}`;
     const prompt = `You are a ${style} behavioral interviewer${role ? ` hiring for a ${role} (${s(iv.level, 40)})` : ''}. ${STYLE_TEXT[style]}
 The exchange so far for this question (the candidate's text is speech-to-text and may contain recognition errors):
 ${exchange.map(t => `Interviewer: ${t.q}\nCandidate: ${t.a}`).join('\n')}
-Decide whether to ask ONE follow-up. Ask only if there is a real gap: missing result or impact, unclear personal role ("we" without "I"), vague with no concrete example, no reflection on a failure, or a claim worth probing.
-If you follow up, refer to something specific they said, sound natural spoken aloud, stay under 28 words, and give no feedback or praise.
-Return JSON only: {"followUp": "question text"} or {"followUp": null}`;
+${b.required
+    ? `Ask ONE follow-up question. It MUST refer to something specific the candidate said: a name, a number, a decision or a claim, using their words. Prefer probing a real gap (missing result, unclear personal role, vague example).`
+    : `Decide whether to ask ONE more follow-up. Ask only if there is still a real gap: missing result or impact, unclear personal role ("we" without "I"), vague with no concrete example, or a claim worth probing.`}
+Sound natural spoken aloud, stay under 28 words, and give no feedback or praise.
+Return JSON only: {"followUp": "question text"}${b.required ? '' : ' or {"followUp": null}'}`;
     const out = await askClaude({ accountId: ctx.account.id, interviewId: iv.id, step: 'followup', prompt, tier: 'quick' });
     const fu = typeof out.followUp === 'string' && out.followUp.trim().length > 8 ? s(out.followUp, 300) : null;
     ctx.json(200, { followUp: fu });
@@ -60,7 +62,7 @@ Return JSON only: {"followUp": "question text"} or {"followUp": null}`;
 
   // R: coaching notes for the report, grounded in the transcript and the measured numbers.
   route('POST', '/api/interviews/:id/ai/coach', async ctx => {
-    const iv = interviewFor(ctx, ctx.params.id, { write: true });
+    const iv = await interviewFor(ctx, ctx.params.id, { write: true });
     const b = await ctx.jsonBody(512 * 1024);
     const answers = (Array.isArray(b.answers) ? b.answers : []).slice(0, 7).map(g => ({
       question: s(g.question, 400),
@@ -77,7 +79,7 @@ Give specific, honest, kind feedback that refers to what they actually said. Ret
 {"summary":"2 sentences on overall performance",
  "perAnswer":[{"score":1-5,"feedback":"2 sentences: what worked and the single biggest gap","stronger":"a better first sentence for that answer, using their own story"}],
  "top3":[{"title":"imperative, under 8 words","why":"what you observed, citing their answers or the measurements","how":"a concrete technique to fix it","example":"a short quote from their transcript, or empty string"}]}
-perAnswer must have exactly ${answers.length} items, in order. top3 must have exactly 3 items, most important first.`;
+perAnswer must have exactly ${answers.length} items, in order. top3 must have exactly 3 items, most important first. Each top3 item must also have "answer": the 1-based number of the answer it is about.`;
     const out = await askClaude({ accountId: ctx.account.id, interviewId: iv.id, step: 'coach', prompt, tier: 'default' });
     if (!Array.isArray(out.top3) || out.top3.length < 3) throw bad('The AI coach returned an incomplete review.', 'ai_short');
     ctx.json(200, {
@@ -86,7 +88,10 @@ perAnswer must have exactly ${answers.length} items, in order. top3 must have ex
         const p = (out.perAnswer || [])[i] || {};
         return { score: Math.max(1, Math.min(5, Math.round(Number(p.score)) || 3)), feedback: s(p.feedback, 600), stronger: s(p.stronger, 300) };
       }),
-      top3: out.top3.slice(0, 3).map(t => ({ title: s(t.title, 80), why: s(t.why, 400), how: s(t.how, 400), ex: s(t.example, 200) })),
+      top3: out.top3.slice(0, 3).map(t => ({
+        title: s(t.title, 80), why: s(t.why, 400), how: s(t.how, 400), ex: s(t.example, 200),
+        answer: Number.isInteger(Number(t.answer)) && Number(t.answer) >= 1 && Number(t.answer) <= answers.length ? Number(t.answer) : 1,
+      })),
     });
   }, { auth: 'user', notice: 'required' }),
 ];

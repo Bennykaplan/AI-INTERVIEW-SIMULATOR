@@ -26,10 +26,31 @@ function step(name, ok, detail = '') {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
 }
 
-const browser = await chromium.launch(chromePath ? { executablePath: chromePath } : {});
+// A stand-in for the browser's speech recognition, driven by the test: window.__say(text).
+const FAKE_SPEECH = () => {
+  class FakeSR {
+    start() { window.__sr = this; setTimeout(() => this.onstart && this.onstart(), 30); }
+    stop() { setTimeout(() => this.onend && this.onend(), 20); }
+    abort() { this.stop(); }
+  }
+  window.SpeechRecognition = window.webkitSpeechRecognition = FakeSR;
+  window.__say = text => {
+    const r = window.__sr; if (!r || !r.onresult) return false;
+    const res = [{ transcript: text, confidence: 0.9 }]; res.isFinal = true;
+    r.onresult({ resultIndex: 0, results: [res] });
+    return true;
+  };
+};
+
+// Fake microphone hardware, permission granted without a prompt.
+const browser = await chromium.launch({
+  ...(chromePath ? { executablePath: chromePath } : {}),
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+});
 
 async function newPage(label) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ['microphone'] });
+  await ctx.addInitScript(FAKE_SPEECH);
   const page = await ctx.newPage();
   page.on('console', m => { if (m.type() === 'error') problems.push(`[${label}] console: ${m.text()}`); });
   page.on('pageerror', e => problems.push(`[${label}] pageerror: ${e.message}`));
@@ -67,8 +88,9 @@ step('accepting the notice reaches setup', true);
 await student.click('nav.tabs button[data-go=setup]');
 await student.waitForSelector('#v-setup.on');
 step('setup shows how many interviews are left today', /interview/i.test(await student.textContent('#capNote')));
+step('there is no typed-answer option (I2)', (await student.$$('input[name=mode]')).length === 0);
+step('there is no Skip button', (await student.$$('#skipBtn')).length === 0);
 await student.check('input[name=len][value=short]');
-await student.check('input[name=mode][value=type]');
 await student.uncheck('#speakQ');
 await student.fill('#role', 'Software intern');
 await student.click('#startBtn');
@@ -85,16 +107,19 @@ let said = 0;
 const t0 = Date.now();
 while (Date.now() - t0 < 120000) {
   if (await student.isVisible('#v-report.on')) break;
-  const canAnswer = await student.evaluate(() => {
-    const d = document.querySelector('#doneBtn');
-    const a = document.querySelector('#answer');
-    return !!(d && !d.disabled && a && !a.readOnly);
-  });
-  if (!canAnswer) { await student.waitForTimeout(250); continue; }
+  const listening = await student.evaluate(() => /Listening/.test(document.querySelector('#status').textContent));
+  if (!listening) { await student.waitForTimeout(250); continue; }
   if (/follow/i.test(await student.textContent('#qKind'))) sawFollowUp = true;
-  await student.fill('#answer', answers[said++ % answers.length]);
-  await student.dispatchEvent('#answer', 'input');
-  await student.waitForTimeout(120);
+  if (said === 0) {
+    step('the transcript cannot be typed into', await student.evaluate(() => document.querySelector('#answer').readOnly));
+    await student.click('#doneBtn');
+    await student.waitForTimeout(400);
+    step('an empty answer asks the user to repeat it', /repeat your answer/i.test(await student.textContent('#ivErr')));
+    await student.click('#micBtn');
+    await student.waitForTimeout(300);
+  }
+  await student.evaluate(t => window.__say(t), answers[said++ % answers.length]);
+  await student.waitForTimeout(150);
   await student.click('#doneBtn');
   await student.waitForTimeout(400);
 }
@@ -106,7 +131,10 @@ step('exactly three fixes are shown', fixes.length === 3, `got ${fixes.length}`)
 const answersShown = await student.$$('#qaList .qa');
 step('every answer gets its own note', answersShown.length >= 1, `got ${answersShown.length}`);
 step('the overall score is filled in', /\d/.test(await student.textContent('#rScore')));
-step('each answer shows the measures', (await student.textContent('#qaList')).includes('words'));
+const qa = await student.textContent('#qaList');
+step('each answer shows the four measures', ['Filler words', 'Answer length', 'Rambling', 'Time to start'].every(x => qa.includes(x)));
+step('each answer note quotes the transcript', (await student.$$eval('#qaList .anote', els => els.every(e => e.textContent.includes('You said: “')))));
+step('each fix points to an answer', (await student.$$eval('#fixes .fix', els => els.every(e => /See Q\d/.test(e.textContent)))));
 
 await student.click('#rateStars button[data-v="4"]');
 await student.fill('#rateComment', 'The filler count was the useful part.');
@@ -138,21 +166,46 @@ step('the interview leaves the history', (await student.$$('#histList .histrow')
 
 /* the daily cap: three interviews, the fourth is refused */
 await student.click('nav.tabs button[data-go=setup]');
-for (let i = 0; i < 3; i++) {
+for (let i = 0; i < 4; i++) {
+  await student.waitForTimeout(400);
+  if (await student.isDisabled('#startBtn')) break; // the deleted interview still counts (H3)
   await student.check('input[name=len][value=short]');
-  await student.check('input[name=mode][value=type]');
   await student.click('#startBtn');
   const gotInterview = await student.waitForSelector('#v-interview.on', { timeout: 8000 }).then(() => true).catch(() => false);
   if (!gotInterview) break;
+  for (let w = 0; w < 32 && !(await student.evaluate(() => /Listening/.test(document.querySelector('#status').textContent))); w++) await student.waitForTimeout(250);
+  await student.evaluate(() => window.__say('At my job I fixed the schedule and as a result errors dropped.'));
   await student.click('#endBtn');
+  await student.waitForSelector('#v-report.on', { timeout: 8000 }).catch(() => {});
   await student.waitForSelector('#v-setup.on', { timeout: 8000 }).catch(() => {});
-  if (i === 2) break;
   await student.waitForTimeout(300);
   await student.click('nav.tabs button[data-go=setup]');
   await student.waitForSelector('#v-setup.on');
 }
+await student.click('nav.tabs button[data-go=setup]');
+await student.waitForSelector('#v-setup.on');
+await student.waitForTimeout(500);
 const capTxt = await student.textContent('#capNote');
-step('the cap message counts interviews down', /interview/i.test(capTxt), capTxt.trim());
+step('at the cap, Start is disabled and shows the reset time', (await student.isDisabled('#startBtn')) && /unlocks/i.test(capTxt), capTxt.trim());
+
+/* ---------- a blocked microphone stops the interview from starting ---------- */
+{
+  const { page: blocked } = await newPage('blocked');
+  await blocked.context().clearPermissions();
+  await blocked.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('blocked'), { name: 'NotAllowedError' }));
+  });
+  await blocked.goto(base, { waitUntil: 'domcontentloaded' });
+  await signIn(blocked, `smoke.blocked.${stamp}@example.com`);
+  await blocked.waitForSelector('#v-notice.on', { timeout: 10000 });
+  await blocked.check('#noticeOk');
+  await blocked.click('#noticeBtn');
+  await blocked.waitForSelector('#v-setup.on', { timeout: 10000 });
+  await blocked.click('#startBtn');
+  await blocked.waitForTimeout(800);
+  step('a blocked mic shows how to enable it', /address bar/i.test(await blocked.textContent('#setupErr')));
+  step('a blocked mic keeps the interview from starting', !(await blocked.isVisible('#v-interview.on')));
+}
 
 /* ---------- team account ---------- */
 const { ctx: teamCtx, page: team } = await newPage('team');

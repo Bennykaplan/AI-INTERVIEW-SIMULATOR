@@ -1,40 +1,45 @@
 # Render blueprint for the AI Interview Simulator.
-# The service serves both the page and the API from one origin, which is what keeps
-# the session cookie first-party and the microphone permission sane.
+# One service serves both the page and the API from one origin, which keeps the
+# session cookie first-party and the microphone permission simple.
+#
+# Data does NOT live on Render: rows go to Supabase Postgres (DATABASE_URL) and answer
+# audio to a private Supabase Storage bucket. That is why the Free plan is enough.
 #
 # Import with: Render dashboard -> New -> Blueprint -> pick this repo.
-# Every value marked `sync: false` is set in the dashboard and never in git.
+# Every value marked `sync: false` is typed into the dashboard, never committed.
 
 services:
   - type: web
     name: interview-simulator
     runtime: node
-    plan: starter            # needs a persistent disk; free instances have none
+    plan: free
     region: ohio
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /healthz
     autoDeploy: true
-    disk:
-      name: interview-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: "3000"
-      - key: DATA_DIR
-        value: /var/data      # interview database and answer audio live on the disk
+      - key: NODE_VERSION
+        value: "22"
       - key: DAILY_CAP
         value: "3"
-      - key: ALLOW_DEV_SIGNIN
-        value: "0"            # no password sign-in on the internet
+      - key: CAP_TIMEZONE
+        value: America/New_York   # what "calendar day" means for the 3-a-day cap
+      - key: SUPABASE_BUCKET
+        value: answers
+      - key: DATABASE_URL
+        sync: false               # secret: Supabase session-pooler connection string
+      - key: SUPABASE_URL
+        sync: false               # https://<project-ref>.supabase.co
+      - key: SUPABASE_SERVICE_KEY
+        sync: false               # secret: service_role / secret key, server only
       - key: ANTHROPIC_API_KEY
-        sync: false           # secret: Claude API key, dashboard only
+        sync: false               # secret: Claude API key
       - key: GOOGLE_CLIENT_ID
-        sync: false           # public config, but per-deployment: set in the dashboard
+        sync: false               # public, but set per deployment
       - key: TEAM_EMAILS
-        sync: false           # comma-separated; grants the team role, no code change
+        sync: false               # comma-separated; grants the team role, no code change (A6)
       - key: INSTRUCTOR_EMAILS
         sync: false

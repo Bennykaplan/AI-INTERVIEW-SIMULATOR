@@ -261,3 +261,20 @@ test.after(() => {
   server.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
+
+test('deleting an interview does not give the day back, and empty answers are refused', async () => {
+  const c = client();
+  await signIn(c, 'deleter@example.com');
+  await c('POST', '/api/me/notice');
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const r = await c('POST', '/api/interviews', { json: { plan: [{ q: `Q${i}?`, comp: 'teamwork' }] } });
+    ids.push(r.body.interview.id);
+  }
+  const empty = await c('PUT', `/api/interviews/${ids[0]}/turns`, { json: { ord: 0, qi: 0, kind: 'main', question: 'Q0?', answer: '   ' } });
+  assert.equal(empty.status, 400);
+  assert.equal(empty.body.code, 'empty_answer');
+  await c('DELETE', `/api/interviews/${ids[0]}`);
+  const fourth = await c('POST', '/api/interviews', { json: { plan: [{ q: 'Sneaky?', comp: 'teamwork' }] } });
+  assert.equal(fourth.status, 429, 'delete must not be a way around the cap');
+});

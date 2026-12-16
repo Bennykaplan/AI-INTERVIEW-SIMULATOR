@@ -16,12 +16,12 @@ export const config = {
   // Email + password accounts exist for local development and for a grader to click
   // through without a Google account. Fail closed: on a host this is OFF unless it is
   // switched on explicitly, so a deploy that forgets NODE_ENV cannot ship a password login.
-  allowDevSignin: process.env.ALLOW_DEV_SIGNIN === '1'
-    || (!process.env.NODE_ENV && !process.env.RENDER && !process.env.RENDER_SERVICE_ID),
+  allowDevSignin: (process.env.ALLOW_DEV_SIGNIN === '1' || (!process.env.NODE_ENV && !process.env.RENDER))
+    && !process.env.RENDER,
 
-  // Guest access: one click, no Google account. On unless ALLOW_GUEST=0, so reviewers
-  // are never locked out by a sign-in provider. Guests are ordinary 'user' accounts.
-  allowGuest: process.env.ALLOW_GUEST !== '0',
+  // Guest access: one click, no Google account. OFF by default: spec A1 says Google
+  // sign-in is the only way in. ALLOW_GUEST=1 turns it on as an emergency fallback.
+  allowGuest: process.env.ALLOW_GUEST === '1',
   guestsPerIpPerDay: Number(process.env.GUESTS_PER_IP_PER_DAY || 20),
 
   teamEmails: list(process.env.TEAM_EMAILS),
@@ -31,6 +31,8 @@ export const config = {
   sessionDays: Number(process.env.SESSION_DAYS || 30),
   maxAudioBytes: Number(process.env.MAX_AUDIO_BYTES || 12 * 1024 * 1024),
   analyzerVersion: 'rules-1.0',
+  // "Calendar day" for the daily cap (A3) is measured in this time zone.
+  timeZone: process.env.CAP_TIMEZONE || 'America/New_York',
 
   // Claude, server-side only. With no key the app runs on the built-in rules engine.
   anthropicKey: process.env.ANTHROPIC_API_KEY || '',

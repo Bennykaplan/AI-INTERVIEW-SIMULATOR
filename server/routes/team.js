@@ -1,11 +1,11 @@
 import { all, one } from '../db.js';
 import { route } from '../http.js';
 
-function row(r) {
-  const rep = one('SELECT overall, quality, fill_rate FROM reports WHERE interview_id = ?', r.id);
-  const rating = one('SELECT score, comment FROM ratings WHERE interview_id = ?', r.id);
-  const n = one('SELECT COUNT(*) AS c FROM turns WHERE interview_id = ? AND answer <> ?', r.id, '').c;
-  const calls = one('SELECT COUNT(*) AS c, COALESCE(SUM(cost_usd),0) AS cost FROM ai_calls WHERE interview_id = ?', r.id);
+async function row(r) {
+  const rep = await one('SELECT overall, quality, fill_rate FROM reports WHERE interview_id = ?', r.id);
+  const rating = await one('SELECT score, comment FROM ratings WHERE interview_id = ?', r.id);
+  const n = (await one('SELECT COUNT(*)::int AS c FROM turns WHERE interview_id = ? AND answer <> ?', r.id, '')).c;
+  const calls = await one('SELECT COUNT(*)::int AS c, COALESCE(SUM(cost_usd),0)::float8 AS cost FROM ai_calls WHERE interview_id = ?', r.id);
   return {
     id: r.id, owner: r.email, ownerName: r.name, role: r.role_target, level: r.level,
     length: r.length, style: r.style, mode: r.mode, status: r.status,
@@ -20,7 +20,7 @@ function row(r) {
 
 export const teamRoutes = [
   // T1: every interview, including the ones users deleted.
-  route('GET', '/api/team/interviews', ctx => {
+  route('GET', '/api/team/interviews', async ctx => {
     const status = ctx.query.get('status');
     const where = [];
     const args = [];
@@ -28,23 +28,23 @@ export const teamRoutes = [
     if (ctx.query.get('deleted') === 'only') where.push('i.deleted_at IS NOT NULL');
     if (ctx.query.get('deleted') === 'hide') where.push('i.deleted_at IS NULL');
     const q = ctx.query.get('q');
-    if (q) { where.push('(a.email LIKE ? OR i.role_target LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
-    const rows = all(
+    if (q) { where.push('(a.email ILIKE ? OR i.role_target ILIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+    const rows = await all(
       `SELECT i.*, a.email, a.name FROM interviews i JOIN accounts a ON a.id = i.account_id
        ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY i.started_at DESC LIMIT 200`, ...args);
-    ctx.json(200, { items: rows.map(row) });
+    ctx.json(200, { items: await Promise.all(rows.map(row)) });
   }, { auth: 'staff' }),
 
-  route('GET', '/api/team/stats', ctx => {
-    const c = (sql, ...a) => one(sql, ...a).c;
-    const started = c('SELECT COUNT(*) AS c FROM interviews');
-    const completed = c(`SELECT COUNT(*) AS c FROM interviews WHERE status = 'completed'`);
-    const endedEarly = c(`SELECT COUNT(*) AS c FROM interviews WHERE status = 'ended_early'`);
-    const failed = c(`SELECT COUNT(*) AS c FROM interviews WHERE status = 'failed'`);
-    const deleted = c('SELECT COUNT(*) AS c FROM interviews WHERE deleted_at IS NOT NULL');
-    const avgRating = one('SELECT AVG(score) AS v, COUNT(*) AS n FROM ratings');
-    const cost = one('SELECT AVG(cost) AS v, COALESCE(SUM(cost),0) AS total FROM (SELECT interview_id, SUM(cost_usd) AS cost FROM ai_calls GROUP BY interview_id)');
-    const users = c('SELECT COUNT(*) AS c FROM accounts');
+  route('GET', '/api/team/stats', async ctx => {
+    const c = async (sql, ...a) => (await one(sql, ...a)).c;
+    const started = await c('SELECT COUNT(*)::int AS c FROM interviews');
+    const completed = await c(`SELECT COUNT(*)::int AS c FROM interviews WHERE status = 'completed'`);
+    const endedEarly = await c(`SELECT COUNT(*)::int AS c FROM interviews WHERE status = 'ended_early'`);
+    const failed = await c(`SELECT COUNT(*)::int AS c FROM interviews WHERE status = 'failed'`);
+    const deleted = await c('SELECT COUNT(*)::int AS c FROM interviews WHERE deleted_at IS NOT NULL');
+    const avgRating = await one('SELECT AVG(score)::float8 AS v, COUNT(*)::int AS n FROM ratings');
+    const cost = await one('SELECT AVG(cost)::float8 AS v, COALESCE(SUM(cost),0)::float8 AS total FROM (SELECT interview_id, SUM(cost_usd) AS cost FROM ai_calls WHERE interview_id IS NOT NULL GROUP BY interview_id) t');
+    const users = await c('SELECT COUNT(*)::int AS c FROM accounts');
     ctx.json(200, {
       interviewsStarted: started, interviewsCompleted: completed, interviewsEndedEarly: endedEarly,
       interviewsFailed: failed, interviewsDeleted: deleted, accounts: users,
@@ -56,14 +56,14 @@ export const teamRoutes = [
   }, { auth: 'staff' }),
 
   // T2: everything except audio, as one file for offline evaluation.
-  route('GET', '/api/team/export', ctx => {
-    const interviews = all(
+  route('GET', '/api/team/export', async ctx => {
+    const interviews = await all(
       `SELECT i.*, a.email, a.name FROM interviews i JOIN accounts a ON a.id = i.account_id ORDER BY i.started_at DESC`);
-    const out = interviews.map(iv => {
-      const turns = all('SELECT ord, qi, kind, comp, question, answer, skipped, time_to_start_ms, answer_ms, pauses_json, created_at FROM turns WHERE interview_id = ? ORDER BY ord', iv.id);
-      const rep = one('SELECT * FROM reports WHERE interview_id = ?', iv.id);
-      const rating = one('SELECT * FROM ratings WHERE interview_id = ?', iv.id);
-      const calls = all('SELECT step, prompt_version, model, ms, cost_usd, error, created_at FROM ai_calls WHERE interview_id = ?', iv.id);
+    const out = await Promise.all(interviews.map(async iv => {
+      const turns = await all('SELECT ord, qi, kind, comp, question, answer, skipped, time_to_start_ms, answer_ms, pauses_json, created_at FROM turns WHERE interview_id = ? ORDER BY ord', iv.id);
+      const rep = await one('SELECT * FROM reports WHERE interview_id = ?', iv.id);
+      const rating = await one('SELECT * FROM ratings WHERE interview_id = ?', iv.id);
+      const calls = await all('SELECT step, prompt_version, model, ms, cost_usd, error, created_at FROM ai_calls WHERE interview_id = ?', iv.id);
       return {
         id: iv.id,
         owner: { email: iv.email, name: iv.name },
@@ -80,7 +80,7 @@ export const teamRoutes = [
         rating: rating ? { score: rating.score, comment: rating.comment, created_at: rating.created_at } : null,
         ai_calls: calls,
       };
-    });
+    }));
     const body = JSON.stringify({
       exported_at: new Date().toISOString(),
       exported_by: ctx.account.email,

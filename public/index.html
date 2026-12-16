@@ -19,8 +19,8 @@
 
 <!-- SIGN IN (A1, A2) -->
 <section class="view" id="v-signin"><div class="wrap" style="padding-block:44px;max-width:540px">
-  <h1>Sign in to practice</h1>
-  <p class="lead">Your interviews are saved to your account, so you can close the tab and come back to them.</p>
+  <h1>Practice a behavioral interview out loud</h1>
+  <p class="lead">An AI interviewer asks you questions by voice and follows up on what you say. Afterwards you get a report on answer quality, filler words, rambling and pauses, with the top 3 things to fix. Every interview is saved to your account.</p>
   <div id="gsiWrap" style="min-height:52px;margin-top:18px">
     <div id="gsiButton"></div>
     <p class="small mute" id="gsiHint">Checking how this copy signs people in…</p>
@@ -40,7 +40,7 @@
     <button class="btn pri" type="button" id="guestBtn">Continue as guest</button>
   </div>
   <div id="signinErr" class="note err" style="display:none" role="alert"></div>
-  <p class="small mute" style="margin-top:24px">Sign in with Google to keep your interviews across devices. Guests can do everything else.
+  <p class="small mute" style="margin-top:24px">Any Google account works. No invitation needed. You'll see a short recording notice before your first interview.</p>
 </div></section>
 
 <!-- RECORDING NOTICE (A4) -->
@@ -70,7 +70,7 @@
       <h1>Practice the interview out loud, then see exactly what to fix.</h1>
       <p class="lead">A behavioral interviewer asks you questions by voice, listens to your answers, and follows up when something's missing. Afterward you get a report on answer quality, filler words, rambling and pauses, plus the three things to work on first.</p>
       <div class="cta"><button class="btn pri" data-go="setup">Start a practice interview</button><button class="btn" data-go="help">How it works</button></div>
-      <p class="small" style="color:#bcd9e0;margin-top:14px">Takes 8–25 minutes. Works best in Chrome or Edge with a microphone. You can also type your answers.</p>
+      <p class="small" style="color:#bcd9e0;margin-top:14px">Takes 10–20 minutes. Needs a microphone and a current Chrome, Edge or Safari on a laptop or desktop.</p>
     </div>
     <div class="mock" aria-hidden="true">
       <div class="row"><svg width="38" height="38" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="#0f4c5c"/><circle cx="32" cy="27" r="12" fill="#f2c9a8"/><path d="M14 58c3-12 11-16 18-16s15 4 18 16" fill="#ff6b4a"/></svg><div class="bub">Tell me about a time you had to deliver a project under a tight deadline.</div></div>
@@ -82,10 +82,11 @@
   </div></div>
   <div class="wrap">
     <div class="steps">
-      <div><b>1. Set it up</b><span class="mute">Add a target role if you want tailored questions, pick a length and an interviewer style.</span></div>
+      <div><b>1. Set it up</b><span class="mute">Add a target role if you want tailored questions, pick a length and check your mic.</span></div>
       <div><b>2. Answer out loud</b><span class="mute">The interviewer reads each question aloud. Tap the mic, talk, and tap Done. Expect follow-ups.</span></div>
       <div><b>3. Read your report</b><span class="mute">Scores per answer, filler words highlighted in your transcript, pauses, pace, and your top 3 fixes.</span></div>
     </div>
+    <div id="homeErr" class="note small" style="display:none" role="status"></div>
     <div id="homeHist"></div>
   </div>
 </section>
@@ -97,6 +98,7 @@
     <div>
       <h2>Set up your interview</h2>
       <p class="mute" style="margin-top:0">Everything here is optional except the length. Defaults work fine.</p>
+      <div id="browserNote" class="note err small" style="display:none" role="alert"></div>
       <fieldset>
         <label class="lbl" for="role">Target role <span class="mute small">(optional)</span></label>
         <input class="inp" id="role" maxlength="80" placeholder="e.g. Software engineer, Product manager, Nurse" autocomplete="off">
@@ -111,23 +113,11 @@
         <div class="opts" id="lenOpts"></div>
       </fieldset>
       <fieldset>
-        <legend>Interviewer style</legend>
-        <div class="opts" id="styleOpts"></div>
-      </fieldset>
-      <fieldset>
         <legend>Focus areas <span class="mute small" style="font-weight:400">(optional, pick any)</span></legend>
         <div class="chips" id="focusChips"></div>
       </fieldset>
-      <fieldset>
-        <legend>How you'll answer</legend>
-        <div class="opts" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-          <label class="opt"><input type="radio" name="mode" value="voice" checked><span><b>Voice</b><small>Speak your answers. Measures pauses and pace.</small></span></label>
-          <label class="opt"><input type="radio" name="mode" value="type"><span><b>Typing</b><small>Type instead. No pause or pace stats.</small></span></label>
-        </div>
-      </fieldset>
       <label class="tog"><input type="checkbox" id="speakQ" checked> Interviewer reads questions aloud</label>
       <label class="tog"><input type="checkbox" id="autoListen" checked> Start listening automatically after each question</label>
-      <label class="tog"><input type="checkbox" id="coach"> Show live hints while I talk (filler count, pace)</label>
       <div id="capNote" class="note small" style="display:none;margin-top:14px"></div>
       <div id="setupErr" class="note err" style="display:none;margin-top:12px" role="alert"></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px">
@@ -145,7 +135,7 @@
       <ul class="small" style="padding-left:18px;margin:0">
         <li>Use the STAR shape: Situation, Task, Action, Result.</li>
         <li>Aim for 1–2 minutes per answer.</li>
-        <li>You can edit the transcript before submitting if speech recognition mishears you.</li>
+        <li>Pausing to think is fine: your turn only ends when you press <b>Done answering</b>.</li>
         <li>Shortcut: press <b>Space</b> to start or stop the mic, <b>Ctrl+Enter</b> to submit.</li>
       </ul>
     </aside>
@@ -166,7 +156,6 @@
       <div class="qbox" id="question" aria-live="polite">Getting ready…</div>
       <div class="actions">
         <button class="btn" id="repeatBtn" type="button">Repeat question</button>
-        <button class="btn" id="skipBtn" type="button">Skip</button>
         <button class="btn" id="hideTr" type="button">Hide transcript</button>
         <button class="btn" id="endBtn" type="button">End and get feedback</button>
       </div>
@@ -176,7 +165,7 @@
         <button class="mic" id="micBtn" type="button" aria-label="Start answering"><svg viewBox="0 0 24 24" fill="none" stroke="#1a0b06" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <div><div id="status">Listen to the question</div><div class="stats"><span>Time <b id="tTime">0:00</b></span><span>Words <b id="tWords">0</b></span><span id="liveFill" hidden>Fillers <b id="tFill">0</b></span><span id="livePace" hidden>Pace <b id="tPace">–</b> wpm</span></div></div>
       </div>
-      <label class="lbl" for="answer" style="margin:0">Your answer <span class="mute small" style="font-weight:400">(transcribed live; edit it after you stop if needed)</span></label>
+      <label class="lbl" for="answer" style="margin:0">Your answer <span class="mute small" style="font-weight:400">(transcribed live from your voice)</span></label>
       <textarea id="answer" placeholder="Your words will appear here as you speak."></textarea>
       <div class="hint" id="hint" aria-live="polite"></div>
       <div id="ivErr" class="note err" style="display:none" role="alert"></div>
@@ -203,7 +192,7 @@
     <div class="fixes" id="fixes"></div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px;margin-bottom:24px">
       <div><h3>Answer quality by question</h3><div class="bars" id="qBars"></div></div>
-      <div><h3>Filler words you used most</h3><div class="bars" id="fBars"></div></div>
+      <div><h3>Filler words you used most</h3><div class="bars" id="fBars"></div><p class="small mute" style="margin:8px 0 0">Browser speech recognition often drops “um” and “uh” from the transcript, so those two may be under-counted.</p></div>
     </div>
     <h2>Question by question</h2>
     <p class="small mute" style="margin-top:-4px">Filler words are highlighted. ⏸ marks a pause of 3 seconds or more.</p>
@@ -260,19 +249,21 @@
 
 <section class="view" id="v-help"><div class="wrap help">
   <h2>How it works</h2>
-  <p>This is a practice tool for <b>behavioral interviews</b>: the "tell me about a time when…" questions most employers ask. One interviewer asks you a set of questions, listens to each answer, and may ask a follow-up if your answer leaves a gap (no result, unclear personal role, too vague). When you finish, you get a report.</p>
+  <p>This is a practice tool for <b>behavioral interviews</b>: the "tell me about a time when…" questions most employers ask. One interviewer asks you a set of questions, listens to each answer, and asks one or two follow-ups about something specific you said. Pausing to think never ends your turn: only <b>Done answering</b> does (or the 3-minute limit, with a warning at 2:30). When you finish, you get a report.</p>
   <h3>The flow</h3>
-  <ol><li>Go to <b>Practice</b>. Optionally add a target role, choose a length and style, and test your mic.</li><li>The interviewer reads the question. Press the coral mic button (or Space) and answer.</li><li>Press <b>Done answering</b>. You'll get either a follow-up or the next question.</li><li>Press <b>End and get feedback</b> at any time, or finish all questions, to see your report.</li></ol>
+  <ol><li>Go to <b>Practice</b>. Optionally add a target role, choose a length (Short: 3 questions, Standard: 5), and test your mic.</li><li>The interviewer reads the question. Press the coral mic button (or Space) and answer.</li><li>Press <b>Done answering</b>. You'll get a follow-up, then the next question.</li><li>Press <b>End and get feedback</b> at any time, or finish all questions, to see your report.</li></ol>
   <h3>What the report measures</h3>
-  <table class="stack"><thead><tr><th>Metric</th><th>How it's measured</th><th>Good range</th></tr></thead><tbody>
-    <tr><td>Answer quality</td><td>Structure (Situation, Task, Action, Result), specifics and numbers, personal ownership ("I" vs "we"), and length</td><td>4–5 out of 5</td></tr>
-    <tr><td>Filler words</td><td>um, uh, like, you know, basically, actually, sort of, kind of, I mean, literally, and more, per 100 words</td><td>Under 3 per 100</td></tr>
-    <tr><td>Rambling</td><td>Answers over about 2.5 minutes or 330 words, plus repeated phrases</td><td>1–2 minutes</td></tr>
-    <tr><td>Pauses</td><td>Silences of 3+ seconds mid-answer, and how long you took to start</td><td>Few; start within 5 s</td></tr>
-    <tr><td>Pace</td><td>Words per minute while speaking</td><td>120–170 wpm</td></tr>
+  <p>Every answer gets a short note that quotes what you said, and these four measures:</p>
+  <table class="stack"><thead><tr><th>Measure</th><th>How it's measured</th><th>Flagged when</th></tr></thead><tbody>
+    <tr><td>Filler words</td><td>Count of "um", "uh", "like" (as filler), "you know", "I mean", "sort of", "kind of", "basically"</td><td>More than 5 per minute</td></tr>
+    <tr><td>Answer length</td><td>Time from your first word to Done answering</td><td>Under 30 seconds or over 2 minutes</td></tr>
+    <tr><td>Rambling</td><td>The answer repeats a point or never reaches a result</td><td>Quoted where it happens</td></tr>
+    <tr><td>Time to start</td><td>Time from the end of the question to your first word</td><td>Over 10 seconds</td></tr>
   </tbody></table>
+  <p>The report also gives each question a 1–5 answer-quality score (Situation, Task, Action, Result; specifics; saying "I") and ends with the <b>top 3 things to fix</b>, each pointing to a specific answer.</p>
   <h3>Questions</h3>
-  <details><summary>Which browsers support voice?</summary><p>Chrome and Edge on desktop and Android work best. Safari works on recent versions. Firefox doesn't support speech recognition, so use Typing mode there. If voice isn't available the app switches to typing and tells you.</p></details>
+  <details><summary>Which browsers support voice?</summary><p>Chrome and Edge on desktop and Android work best. Safari works on recent versions. Firefox doesn't support speech recognition, so the Setup screen tells you and the interview won't start there. Answers are by voice only: there is no typed answer.</p></details>
+  <details><summary>Where does my voice go?</summary><p>Your answer audio and transcript are saved to this app's database so you can replay them, and the team and instructor can review them to improve the product. The transcript text is sent to Anthropic's Claude to write follow-up questions and coaching notes. Speech-to-text is done by your browser: in Chrome and Edge that means the browser sends the audio to its own speech service (Google or Microsoft). Nothing is sold or used for anything else.</p></details>
   <details><summary>Who generates the follow-ups and feedback?</summary><p>When this page runs inside Claude, follow-ups, tailored questions and coaching notes come from Claude (the badge at the top says "Claude AI"). Anywhere else, a built-in rules engine checks your answer for missing parts of the STAR structure, vague impact, and "we" without "I", and asks a follow-up about the gap. Filler words, pauses and pace are always measured on your device.</p></details>
   <details><summary>Is my audio recorded or stored?</summary><p>No audio is saved. Your browser's speech service turns speech into text. Transcripts and scores are saved only in this browser's local storage for the History page, and you can clear them there.</p></details>
   <details><summary>The transcript has mistakes.</summary><p>After you stop the mic, the answer box becomes editable. Fix misheard words before pressing Done so the feedback is accurate.</p></details>

@@ -46,23 +46,31 @@ export async function askClaude({ accountId, interviewId = null, step, prompt, t
   let error = null;
   let cost = 0;
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), tier === 'quick' ? 15000 : 60000);
-    let res;
-    try {
-      res = await fetch(config.anthropicUrl, {
-        method: 'POST',
-        signal: ctrl.signal,
-        headers: { 'x-api-key': config.anthropicKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          max_tokens: tier === 'quick' ? 500 : 2500,
-          system: 'You are part of an interview practice app. Reply with one valid JSON object and nothing else.',
-          messages: [{ role: 'user', content: prompt }],
-        }),
-      });
-    } finally { clearTimeout(timer); }
-    const data = await res.json().catch(() => ({}));
+    const deadline = started + (tier === 'quick' ? 15000 : 55000);
+    let res, data;
+    // Spec: on an AI error, retry once. A timeout is not retried: the deadline already passed.
+    for (let attempt = 0; ; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), Math.max(1000, deadline - Date.now()));
+      try {
+        res = await fetch(config.anthropicUrl, {
+          method: 'POST',
+          signal: ctrl.signal,
+          headers: { 'x-api-key': config.anthropicKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            max_tokens: tier === 'quick' ? 500 : 2500,
+            system: 'You are part of an interview practice app. Reply with one valid JSON object and nothing else.',
+            messages: [{ role: 'user', content: prompt }],
+          }),
+        });
+      } catch (e) {
+        if (e.name === 'AbortError' || attempt > 0) throw e;
+        continue;
+      } finally { clearTimeout(timer); }
+      data = await res.json().catch(() => ({}));
+      if (res.ok || attempt > 0 || !(res.status >= 500 || res.status === 429) || deadline - Date.now() < 2000) break;
+    }
     if (!res.ok) throw new Error(`Anthropic ${res.status}: ${(data.error && data.error.type) || 'error'}`);
     output = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
     const p = PRICE[tier === 'quick' ? 'quick' : 'default'];
@@ -74,7 +82,7 @@ export async function askClaude({ accountId, interviewId = null, step, prompt, t
     throw new HttpError(502, 'The AI interviewer did not answer in time. The built-in interviewer will take over.', { code: 'ai_failed' });
   } finally {
     try {
-      run('INSERT INTO ai_calls (interview_id, step, prompt_version, model, input, output, ms, cost_usd, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      await run('INSERT INTO ai_calls (interview_id, step, prompt_version, model, input, output, ms, cost_usd, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         interviewId, step, promptVersion, model, prompt.slice(0, 20000), output.slice(0, 20000), Date.now() - started, cost, error);
     } catch (e) { console.error('[ai] could not log call', e.message); }
   }

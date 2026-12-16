@@ -20,47 +20,47 @@ export function verifyPassword(pw, stored) {
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-export function createSession(accountId) {
+export async function createSession(accountId) {
   const token = randomToken(32);
-  const days = config.sessionDays;
-  run(`INSERT INTO sessions (token, account_id, expires_at) VALUES (?, ?, datetime('now', ?))`, token, accountId, `+${days} days`);
+  const expires = new Date(Date.now() + config.sessionDays * 86400000).toISOString();
+  await run('INSERT INTO sessions (token, account_id, expires_at) VALUES (?, ?, ?)', token, accountId, expires);
   return token;
 }
 
-export function dropSession(token) {
-  if (token) run('DELETE FROM sessions WHERE token = ?', token);
+export async function dropSession(token) {
+  if (token) await run('DELETE FROM sessions WHERE token = ?', token);
 }
 
 /** Resolve the signed-in account, refreshing the role from the email allowlist. */
-export function accountFromRequest(ctx) {
+export async function accountFromRequest(ctx) {
   const token = ctx.cookie('sid');
   if (!token) return null;
-  const row = one(
+  const row = await one(
     `SELECT a.*, s.token AS session_token FROM sessions s JOIN accounts a ON a.id = s.account_id
-     WHERE s.token = ? AND s.expires_at > datetime('now')`, token);
+     WHERE s.token = ? AND s.expires_at > now()`, token);
   if (!row) return null;
   const role = roleFor(row.email);
-  if (role !== row.role) { run('UPDATE accounts SET role = ? WHERE id = ?', role, row.id); row.role = role; }
+  if (role !== row.role) { await run('UPDATE accounts SET role = ? WHERE id = ?', role, row.id); row.role = role; }
   return row;
 }
 
 export function isStaffAccount(a) { return !!a && isStaff(a.role); }
 
 /** Find or create the account for a verified identity. */
-export function upsertAccount({ email, name, googleSub }) {
+export async function upsertAccount({ email, name, googleSub }) {
   const e = String(email || '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('That is not a usable email address.');
-  const existing = one('SELECT * FROM accounts WHERE email = ?', e);
+  const existing = await one('SELECT * FROM accounts WHERE email = ?', e);
   const role = roleFor(e);
   if (existing) {
-    if (googleSub && !existing.google_sub) run('UPDATE accounts SET google_sub = ? WHERE id = ?', googleSub, existing.id);
-    if (role !== existing.role) { run('UPDATE accounts SET role = ? WHERE id = ?', role, existing.id); existing.role = role; }
-    if (name && !existing.name) { run('UPDATE accounts SET name = ? WHERE id = ?', String(name).slice(0, 120), existing.id); existing.name = String(name).slice(0, 120); }
-    return one('SELECT * FROM accounts WHERE id = ?', existing.id);
+    if (googleSub && !existing.google_sub) await run('UPDATE accounts SET google_sub = ? WHERE id = ?', googleSub, existing.id);
+    if (role !== existing.role) { await run('UPDATE accounts SET role = ? WHERE id = ?', role, existing.id); existing.role = role; }
+    if (name && !existing.name) { await run('UPDATE accounts SET name = ? WHERE id = ?', String(name).slice(0, 120), existing.id); existing.name = String(name).slice(0, 120); }
+    return await one('SELECT * FROM accounts WHERE id = ?', existing.id);
   }
-  run('INSERT INTO accounts (email, name, role, google_sub) VALUES (?, ?, ?, ?)',
+  await run('INSERT INTO accounts (email, name, role, google_sub) VALUES (?, ?, ?, ?)',
     e, String(name || '').slice(0, 120), role, googleSub || null);
-  return one('SELECT * FROM accounts WHERE email = ?', e);
+  return await one('SELECT * FROM accounts WHERE email = ?', e);
 }
 
 /* ---------------- Google ID token verification ---------------- */

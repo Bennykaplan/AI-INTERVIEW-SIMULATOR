@@ -3,15 +3,13 @@
 // re-analysed offline with a new prompt and compared with the stored report (spec D2).
 
 export const LENGTHS = [
-  {id:'short', n:3, b:'Quick', s:'3 questions · ~8 min'},
-  {id:'std', n:5, b:'Standard', s:'5 questions · ~15 min'},
-  {id:'long', n:7, b:'Full', s:'7 questions · ~25 min'}
+  {id:'short', n:3, b:'Short', s:'3 questions · ~10 min'},
+  {id:'std', n:5, b:'Standard', s:'5 questions · ~20 min'}
 ];
 
+// I1: one interviewer, balanced and businesslike. I3: 1 or 2 follow-ups per answer.
 export const STYLES = [
-  {id:'friendly', b:'Friendly', s:'Warm, encouraging, fewer follow-ups', name:'Sam', title:'Team lead', maxFU:1, rate:1},
-  {id:'balanced', b:'Balanced', s:'A typical hiring manager', name:'Jordan', title:'Hiring manager', maxFU:1, rate:1},
-  {id:'tough', b:'Tough', s:'Probes hard, up to 2 follow-ups', name:'Alex', title:'Senior director', maxFU:2, rate:1.05}
+  {id:'balanced', b:'Balanced', s:'A typical hiring manager', name:'Jordan', title:'Hiring manager', minFU:1, maxFU:2, rate:1}
 ];
 
 export const COMPS = {
@@ -128,12 +126,85 @@ export function scoreGroup(g) {
   return { st, starN, own, spec, conc, score5, wc };
 }
 
+/* ---------------- the spec's four measures (F3) ----------------
+ * Filler words  : count of the eight spec fillers; flagged above 5 per minute.
+ * Answer length : first word to Done answering; flagged under 30 s or over 2 min.
+ * Rambling      : the answer repeats a point or never reaches a result; quoted where.
+ * Time to start : end of the question to the first word; flagged over 10 s.
+ */
+export const SPEC_FILLERS = ['um', 'uh', 'like', 'you know', 'I mean', 'sort of', 'kind of', 'basically'];
+
+function repeatedPhrase(t) {
+  const w = words(t.toLowerCase());
+  if (w.length < 30) return '';
+  const seen = new Map();
+  for (let i = 0; i < w.length - 3; i++) {
+    const g = w.slice(i, i + 4).join(' ');
+    if (SPEC_FILLERS.some(f => g.startsWith(f.toLowerCase()))) continue;
+    if (seen.has(g)) return g;
+    seen.set(g, i);
+  }
+  return '';
+}
+
+function clip(t, n = 120) {
+  const s = String(t || '').trim();
+  return s.length <= n ? s : s.slice(0, n).replace(/\s\S*$/, '') + '…';
+}
+
+export function measuresOf(t, groupText) {
+  const a = t.a || analyzeTurn(t);
+  const fillers = SPEC_FILLERS.reduce((n, k) => n + (a.fill.c[k] || 0), 0);
+  const lenMs = t.answerMs != null ? t.answerMs : (t.firstWordAt && t.endedAt ? Math.max(0, t.endedAt - t.firstWordAt) : null);
+  const startMs = t.timeToStartMs != null ? t.timeToStartMs : (t.firstWordAt && t.listenAt ? Math.max(0, t.firstWordAt - t.listenAt) : null);
+  // Per minute of speaking; an answer under 10 s counts as 10 s so one "um" is not "6 per minute".
+  const perMin = lenMs != null ? fillers / Math.max(lenMs, 10000) * 60000 : null;
+  const rep = repeatedPhrase(t.answer || '');
+  const noResult = t.kind !== 'follow' && !starOf(groupText || t.answer || '').R;
+  let ramble = null;
+  if (rep) ramble = { why: 'Repeats a point', quote: quoteFrom(t.answer, new RegExp(rep.split(' ').join('\\W+'), 'i')) || rep };
+  else if (noResult) ramble = { why: 'Never reaches a result', quote: '…' + clip((t.answer || '').slice(-140).replace(/^\S*\s/, ''), 140) };
+  return {
+    fillers, fillersPerMin: perMin == null ? null : Math.round(perMin * 10) / 10,
+    fillerFlag: perMin != null && perMin > 5,
+    lengthMs: lenMs, lengthFlag: lenMs != null && (lenMs < 30000 || lenMs > 120000),
+    rambling: ramble,
+    startMs, startFlag: startMs != null && startMs > 10000,
+  };
+}
+
+/** F2: one note per answer that says how well it answered and quotes the transcript. */
+export function answerNote(g) {
+  const st = g.sc.st;
+  const parts = [['S', 'the situation'], ['T', 'your task'], ['A', 'what you did'], ['R', 'the result']];
+  const have = parts.filter(([k]) => st[k]).map(p => p[1]);
+  const miss = parts.filter(([k]) => !st[k]).map(p => p[1]);
+  const verdict = g.sc.score5 >= 4 ? 'This answered the question well.'
+    : g.sc.score5 >= 3 ? 'This partly answered the question.'
+      : 'This did not really answer the question yet.';
+  const text = g.turns.map(t => t.answer).join(' ');
+  const sentences = text.split(/(?<=[.!?])\s+/).filter(x => words(x).length >= 4);
+  const pick = sentences.find(x => /\bi (built|created|decided|led|organized|proposed|wrote|set up|started|reached out|designed|implemented|changed|convinced|presented|coordinated|talked|made|fixed|took)\b/i.test(x))
+    || sentences[0] || text;
+  const covered = have.length ? `It covered ${have.join(', ')}` : 'It did not yet cover the situation, task, action or result';
+  const missing = miss.length && have.length ? `, but not ${miss.join(' or ')}` : '';
+  return `${verdict} ${covered}${missing}. You said: “${clip(pick, 160)}”`;
+}
+
+const qLabel = list => [...new Set(list.map(g => `Q${g.qi + 1}`))].join(', ');
+
 export function buildReport(s) {
   const turns = s.turns.filter(t => t.answer && t.answer.trim());
   turns.forEach(t => t.a = analyzeTurn(t));
   const groups = [];
   for (const t of turns) { let g = groups.find(x => x.qi === t.qi); if (!g) { g = { qi: t.qi, comp: s.plan[t.qi].comp, q: s.plan[t.qi].q, turns: [] }; groups.push(g); } g.turns.push(t); }
-  groups.forEach(g => { g.turns.sort((a, b) => (a.kind === 'main' ? -1 : 1) - (b.kind === 'main' ? -1 : 1)); g.sc = scoreGroup(g); });
+  groups.forEach(g => {
+    g.turns.sort((a, b) => (a.kind === 'main' ? -1 : 1) - (b.kind === 'main' ? -1 : 1));
+    g.sc = scoreGroup(g);
+    const gt = g.turns.map(t => t.answer).join(' ');
+    g.turns.forEach(t => { t.m = measuresOf(t, gt); });
+    g.note = answerNote(g);
+  });
   const allText = turns.map(t => t.answer).join(' ');
   const wc = words(allText).length;
   const f = fillerCounts(allText);
@@ -191,5 +262,26 @@ export function localFixes(r) {
     { title: 'Prepare a story bank', why: 'You\'ll face questions you haven\'t practiced.', how: 'Write down 6 stories (a win, a failure, a conflict, leadership, a deadline, feedback) and practice each in under 2 minutes.', ex: '' }
   ];
   for (const p of polish) if (out.length < 3) out.push(p);
-  return out.slice(0, 3);
+  const top = out.slice(0, 3);
+  top.forEach(f => { if (!f.where) f.where = whereFor(f, r) || qLabel([[...r.groups].sort((a, b) => a.sc.score5 - b.sc.score5)[0]]); });
+  return top;
+}
+
+/** F4: every fix points to a specific answer. */
+function whereFor(f, r) {
+  const G = r.groups;
+  const by = fn => [...G].sort((a, b) => fn(b) - fn(a))[0];
+  const t = f.title;
+  if (t.startsWith('Finish every story')) return qLabel(G.filter(g => !g.sc.st.R));
+  if (t.startsWith('Cut the filler')) return qLabel([by(g => g.turns.reduce((n, x) => n + x.a.fill.total, 0))]);
+  if (t.startsWith('Stop rambling')) return qLabel(r.long);
+  if (t.startsWith('Avoid repeating')) return qLabel(G.filter(g => g.turns[0].a.rep > .06));
+  if (t.startsWith('Give a real')) return qLabel(r.short);
+  if (t.startsWith('Say "I"')) return qLabel(G.filter(g => g.turns[0].a.weCount > g.turns[0].a.iCount && g.turns[0].a.weCount >= 3));
+  if (t.startsWith('Add numbers')) return qLabel(G.filter(g => g.turns.every(x => x.a.nums === 0)));
+  if (t.startsWith('Set the scene')) return qLabel(G.filter(g => !g.sc.st.S));
+  if (t.startsWith('Smooth out')) return qLabel([by(g => g.turns.reduce((n, x) => n + (x.pauses || []).length, 0))]);
+  if (t.startsWith('Start your answers')) return qLabel([by(g => g.turns[0].a.latency || 0)]);
+  if (t.startsWith('Answer every')) return r.plan.map((p, i) => i).filter(i => !G.some(g => g.qi === i)).map(i => `Q${i + 1}`).join(', ');
+  return '';
 }

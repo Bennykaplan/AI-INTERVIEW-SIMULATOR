@@ -120,7 +120,7 @@ export function createApp({ routes, auth, serveStatic }) {
 
     try {
       // Who is asking? Sessions are server-side; the cookie only carries the token.
-      ctx.account = auth.accountFromRequest(ctx);
+      ctx.account = await auth.accountFromRequest(ctx);
 
       for (const r of routes) {
         const m = r.method === req.method && r.match(pathname);
