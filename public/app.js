@@ -15,7 +15,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const fmtTime = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const when = iso => iso ? new Date(iso.replace(' ', 'T') + 'Z').toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+const when = iso => {
+  if (!iso) return '';
+  // SQLite gives 'YYYY-MM-DD HH:MM:SS' in UTC; the API also sends real ISO strings.
+  const d = /Z$|[+-]\d\d:?\d\d$/.test(iso) ? new Date(iso) : new Date(iso.replace(' ', 'T') + 'Z');
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
 
 function showErr(id, msg) {
   const e = $('#' + id);
@@ -83,7 +88,7 @@ function go(view) {
   $$('nav.tabs button').forEach(b => b.classList.toggle('on', b.dataset.go === view));
   if (view === 'history') loadHistory();
   if (view === 'home') loadHome();
-  if (view === 'setup') paintCap();
+  if (view === 'setup') { paintCap(); if (!capInfo) refreshCap(); }
   if (view === 'team') loadTeam();
   window.scrollTo(0, 0);
 }

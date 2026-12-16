@@ -57,6 +57,8 @@ export const FILLERS = [
 
 export const PAUSE_MS = 3000;
 
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 export function words(t) { return (t.match(/[A-Za-z0-9'’%$]+/g) || []); }
 
 export function fillerCounts(t) {

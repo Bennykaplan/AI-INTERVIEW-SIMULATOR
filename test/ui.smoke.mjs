@@ -80,24 +80,25 @@ const answers = [
   'I noticed two coworkers were arguing about shifts, so I asked each one what they needed and rewrote the rules, which ended the argument.',
   'We had a deadline I could not meet alone, so I asked a friend to take half the data entry and we finished a day early.',
 ];
-let guard = 0;
 let sawFollowUp = false;
-while (guard++ < 12) {
+let said = 0;
+const t0 = Date.now();
+while (Date.now() - t0 < 120000) {
   if (await student.isVisible('#v-report.on')) break;
-  await student.waitForSelector('#question', { timeout: 15000 });
-  const status = await student.textContent('#status');
-  if (/thinking/i.test(status)) { await student.waitForTimeout(400); continue; }
-  if (/speaking/i.test(status)) { await student.waitForTimeout(400); continue; }
-  if (await student.isEnabled('#doneBtn') || await student.isVisible('#answer:not([readonly])')) {
-    await student.fill('#answer', answers[guard % answers.length]);
-    await student.dispatchEvent('#answer', 'input');
-    await student.waitForTimeout(150);
-    if (await student.isVisible('#qKind') && /follow/i.test(await student.textContent('#qKind'))) sawFollowUp = true;
-    await student.click('#doneBtn');
-    await student.waitForTimeout(500);
-  }
+  const canAnswer = await student.evaluate(() => {
+    const d = document.querySelector('#doneBtn');
+    const a = document.querySelector('#answer');
+    return !!(d && !d.disabled && a && !a.readOnly);
+  });
+  if (!canAnswer) { await student.waitForTimeout(250); continue; }
+  if (/follow/i.test(await student.textContent('#qKind'))) sawFollowUp = true;
+  await student.fill('#answer', answers[said++ % answers.length]);
+  await student.dispatchEvent('#answer', 'input');
+  await student.waitForTimeout(120);
+  await student.click('#doneBtn');
+  await student.waitForTimeout(400);
 }
-step('the interview reaches a report', await student.isVisible('#v-report.on'), `guard ${guard}`);
+step('the interview reaches a report', await student.isVisible('#v-report.on'), `after ${said} answers`);
 step('the interviewer followed up on an answer', sawFollowUp, 'rules engine picks a gap in the answer');
 
 const fixes = await student.$$('#fixes .fix');
