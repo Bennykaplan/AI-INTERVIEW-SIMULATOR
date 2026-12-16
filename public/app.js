@@ -12,6 +12,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 const fmtTime = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -64,7 +65,7 @@ const api = {
 };
 
 /* ---------------- state ---------------- */
-let cfg = { dailyCap: 3, devSignin: false, googleClientId: null };
+let cfg = { dailyCap: 3, devSignin: false, googleClientId: null, ai: false };
 let account = null;
 const settings = Object.assign(
   { role: '', level: 'Entry level', len: 'std', style: 'balanced', focus: [], mode: 'voice', speakQ: true, autoListen: true, coach: false },
@@ -447,7 +448,15 @@ $('#setupForm').addEventListener('submit', async e => {
   btn.disabled = true;
   busy(true, 'Getting your interviewer ready…', 'One moment');
   try {
-    const plan = buildPlan(n);
+    let plan = null;
+    if (cfg.ai && (settings.role || settings.focus.length)) {
+      busy(true, 'Getting your interviewer ready…', 'Tailoring questions' + (settings.role ? ' for ' + settings.role : ''));
+      try {
+        const q = await withTimeout(api.post('/api/ai/questions', { role: settings.role, level: settings.level, focus: settings.focus, n }), 16000);
+        if (q && Array.isArray(q.questions) && q.questions.length === n) plan = q.questions;
+      } catch (e) { if (e.code === 'notice_required') throw e; /* fall back to the question bank */ }
+    }
+    if (!plan) plan = buildPlan(n);
     const out = await api.post('/api/interviews', {
       role: settings.role, level: settings.level, length: settings.len,
       style: settings.style, mode, plan,
@@ -723,7 +732,7 @@ async function submitAnswer() {
       setStatus('ready');
       return;
     }
-    const fu = iv.fuCount < iv.style.maxFU ? ruleFollowUp() : null;
+    const fu = iv.fuCount < iv.style.maxFU ? await getFollowUp() : null;
     $('#answer').readOnly = false;
     if (iv.done) return;
     if (fu) { iv.fuCount++; iv._lastFuType = fu[0]; await ask(fu[1], 'follow', c.comp, ''); }
@@ -759,6 +768,42 @@ function ruleFollowUp() {
   }
   const c = cands.find(x => !asked.has(x[0]));
   return c || null;
+}
+
+/** Claude's follow-up when the server has AI; the rules engine otherwise, or if Claude is slow or fails. */
+async function getFollowUp() {
+  if (cfg.ai) {
+    const exchange = groupText(iv.idx).map(t => ({ q: t.q, answer: t.answer }));
+    try {
+      const out = await withTimeout(api.post(`/api/interviews/${iv.id}/ai/followup`, { exchange, style: iv.style.id }), 14000);
+      if (out && typeof out.followUp === 'string' && out.followUp) return ['ai', out.followUp];
+      if (out && out.followUp === null) return null;
+    } catch { /* fall through to rules */ }
+  }
+  return ruleFollowUp();
+}
+
+/** Ask Claude to coach the finished report, then show and store its notes. */
+async function aiCoach(rep, id) {
+  if (!cfg.ai) return;
+  $('#fixSrc').textContent = 'Your AI coach is reviewing your answers… (showing the quick analysis meanwhile)';
+  const top = Object.entries(rep.f.c).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => `${x[0]} ${x[1]}`).join(', ');
+  const body = {
+    answers: rep.groups.map(g => ({ question: g.q, exchange: g.turns.map(t => ({ q: t.q, answer: t.answer })) })),
+    measures: { fillers: rep.f.total, fillRate: +rep.fillRate.toFixed(1), topFillers: top, longAnswers: rep.long.length, pauses: rep.pauses.length, voice: rep.voice, wpm: rep.avgWpm },
+  };
+  try {
+    const out = await withTimeout(api.post(`/api/interviews/${id}/ai/coach`, body), 65000);
+    if (viewing !== id) return; // the user moved on to another report
+    rep.summary = out.summary;
+    out.perAnswer.forEach((p, i) => { if (rep.groups[i]) rep.groups[i].ai = p; });
+    rep.fixes = out.top3;
+    rep.aiFixes = true;
+    renderReport(rep);
+    try { await api.put(`/api/interviews/${id}/report`, { payload: rep }); } catch { /* shown already; next open re-renders the rules version */ }
+  } catch {
+    if (viewing === id) $('#fixSrc').textContent = 'Ranked by how much each one would raise your score. (The AI coach did not respond in time, so this is the built-in analysis.)';
+  }
 }
 
 /* ---------------- finishing ---------------- */
@@ -803,6 +848,7 @@ async function finish(status) {
   busy(false);
   renderReport(rep);
   go('report');
+  aiCoach(rep, id);
   await refreshCap();
 }
 
@@ -868,9 +914,10 @@ function renderReport(r, data) {
         ? `${audio}${text}`
         : `<p class="small" style="margin:12px 0 6px"><b>Follow-up:</b> ${esc(t.q)}</p>${audio}${text}`;
     }).join('');
+    const coach = g.ai && g.ai.feedback ? `<div class="coachnote"><b>Coach:</b> ${esc(g.ai.feedback)}${g.ai.stronger ? `<br><b>Stronger opening:</b> <i>“${esc(g.ai.stronger)}”</i>` : ''}</div>` : '';
     return `<div class="qa"><h3>Q${g.qi + 1}. ${esc(g.q)}</h3>
-      <div class="star">${tags}<span>Score ${sc.score5}/5</span></div>
-      <p class="small mute" style="margin:0 0 8px">${esc(meta)}</p>${body}</div>`;
+      <div class="star">${tags}<span>Score ${g.ai && g.ai.score ? g.ai.score : sc.score5}/5</span></div>
+      <p class="small mute" style="margin:0 0 8px">${esc(meta)}</p>${coach}${body}</div>`;
   }).join('');
 
   $('#rateStars').style.display = '';

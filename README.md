@@ -29,8 +29,10 @@ Typing mode is available as a fallback where speech recognition is missing or bl
 - **Saving happens as you go.** Each answer is written the moment you press *Done answering*, so a
   closed tab loses nothing already given. An interview that is abandoned appears in History as
   **Ended early** and can still be opened.
-- **Nothing leaves the browser.** There is no server, no key and no network call except the
-  browser's own speech service. See the privacy note below.
+- **AI runs on the server only.** With `ANTHROPIC_API_KEY` set, Claude tailors the questions to
+  your role, asks follow-ups about what you actually said, and writes coaching notes on every
+  answer. The key never reaches the browser. If Claude is slow or down, the built-in rules engine
+  takes over and the interview carries on.
 
 ## Running it
 

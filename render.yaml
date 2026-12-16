@@ -30,6 +30,8 @@ services:
         value: "3"
       - key: ALLOW_DEV_SIGNIN
         value: "0"            # no password sign-in on the internet
+      - key: ANTHROPIC_API_KEY
+        sync: false           # secret: Claude API key, dashboard only
       - key: GOOGLE_CLIENT_ID
         sync: false           # public config, but per-deployment: set in the dashboard
       - key: TEAM_EMAILS

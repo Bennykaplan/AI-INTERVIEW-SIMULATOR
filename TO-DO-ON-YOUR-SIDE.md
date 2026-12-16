@@ -158,8 +158,8 @@ Team view.
 | `SUPABASE_SERVICE_KEY` | the `service_role` key — *dashboard only* |
 | `SUPABASE_BUCKET` | `answers` |
 | `GOOGLE_CLIENT_ID` | from section 2 |
-| `OPENAI_API_KEY` | from section 5 — *dashboard only* |
-| `AI_MODEL` | the model id you chose in section 5 |
+| `ANTHROPIC_API_KEY` | from section 5 — *dashboard only* |
+| `MODEL_QUICK` / `MODEL_DEFAULT` | optional; default `claude-haiku-5-5` / `claude-sonnet-5-5` |
 | `TEAM_EMAILS` | comma-separated, from section 3 |
 | `INSTRUCTOR_EMAILS` | comma-separated, from section 3 |
 | `DAILY_CAP` | `3` (D11) |
@@ -229,16 +229,18 @@ What it is for: the spec's tailored questions, follow-ups on what the candidate 
 the coaching paragraph in the report. Today `index.html` ships a rules engine, which is why the
 feedback is generic. The API replaces that **on the server** (D17).
 
-- [ ] **Pick the provider.** Open decision: **OpenAI**, Anthropic or Google Gemini. Recommended
-      default: **OpenAI**, because beanstalk-book already bills an OpenAI account from this same
-      team and its `render.yaml` already has the `sync: false` key pattern. Tell me if you want a
-      different one and the env-var names below change, nothing else.
+- [x] **Pick the provider: Anthropic (Claude).** Built on branch `add-claude-ai`: `server/ai.js` and
+      `server/routes/ai.js` (tailored questions, follow-ups, report coaching), every call logged in
+      `ai_calls` with time and estimated cost, per-account daily limit (`AI_DAILY_CALLS`, default 120),
+      and the rules engine takes over on any timeout or error. Tests: `test/ai.test.js`.
+- [ ] **Get the key:** https://console.anthropic.com → Settings → API Keys → Create key. Add a little
+      credit under Billing (about $5 covers a class's worth of practice).
 - [ ] **Create the account and set a hard spend limit** before you create the key: billing → limits →
       a monthly ceiling you would not mind losing. This is the only guardrail that survives a bug
       in our own code.
 - [ ] **Create one key**, named `interview-simulator-prod`, scoped to that project. Copy it once —
       the console will not show it again.
-- [ ] **Put it in Render as `OPENAI_API_KEY` with `sync: false`.** Never the repo, never the
+- [ ] **Put it in Render as `ANTHROPIC_API_KEY` (already in `render.yaml` with `sync: false`).** Never the repo, never the
       browser. The page's CSP is `default-src 'self'`, so a browser call is blocked anyway; every
       call goes through our server, where the key stays.
 - [ ] **Pick the model deliberately and record it in `config.js`, not inline:** a small cheap model
