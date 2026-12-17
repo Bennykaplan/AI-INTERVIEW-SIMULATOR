@@ -68,7 +68,7 @@ interview and recording, and staff-only Team view.
 npm ci
 npm run dev        # http://localhost:3000 — email + password sign-in for development, data in .localdb/
 npm test           # API and AI tests on an in-memory Postgres
-node test/ui.smoke.mjs http://localhost:3000   # 37 end-to-end checks in a real Chrome (server must be running)
+node test/ui.smoke.mjs http://localhost:3000   # 40 end-to-end checks in a real Chrome (server must be running)
 ```
 
 Sign in locally with any email and an 8+ character password; use `team@example.com` to see the

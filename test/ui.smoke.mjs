@@ -90,6 +90,20 @@ await student.waitForSelector('#v-setup.on');
 step('setup shows how many interviews are left today', /interview/i.test(await student.textContent('#capNote')));
 step('there is no typed-answer option (I2)', (await student.$$('input[name=mode]')).length === 0);
 step('there is no Skip button', (await student.$$('#skipBtn')).length === 0);
+await student.click('#micTest');
+let peak = 0;
+for (let i = 0; i < 20; i++) {
+  await student.waitForTimeout(100);
+  peak = Math.max(peak, parseFloat(await student.evaluate(() => document.querySelector('#micLevel').style.width) || '0'));
+}
+step('mic check: the level bar moves with sound (S4)', peak > 0, `peak ${peak}%`);
+await student.evaluate(() => window.__say('testing one two three'));
+await student.waitForTimeout(500);
+const micOut = await student.textContent('#micOut');
+step('mic check: spoken words appear', /Working\. Heard: "testing one two three"/.test(micOut), micOut);
+await student.click('#micTest');
+await student.waitForTimeout(600);
+step('mic check stops cleanly', (await student.textContent('#micTest')) === 'Test microphone');
 await student.check('input[name=len][value=short]');
 await student.uncheck('#speakQ');
 await student.fill('#role', 'Software intern');
