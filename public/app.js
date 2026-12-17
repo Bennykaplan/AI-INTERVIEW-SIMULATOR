@@ -277,6 +277,16 @@ const mic = {
   text() { return (this.finalText + (this.interim ? ' ' + this.interim : '')).replace(/\s+/g, ' ').trim(); },
   reset() { this.finalText = ''; this.interim = ''; },
   async start() {
+    try { return await this.startOnce(); }
+    catch (e) {
+      // Safari sometimes refuses the first recognizer of a page ("service-not-allowed") and accepts
+      // a fresh one a moment later, so try once more before reporting it.
+      if (!e || e.code !== 'service') throw e;
+      await sleep(600);
+      return this.startOnce();
+    }
+  },
+  async startOnce() {
     if (!SR) throw { code: 'unsupported' };
     const r = new SR();
     this.rec = r; this.wantOn = true;
@@ -297,10 +307,11 @@ const mic = {
     r.onerror = ev => {
       const code = ev.error === 'not-allowed' ? 'denied' : ev.error === 'service-not-allowed' ? 'service'
         : ev.error === 'no-speech' ? 'nospeech' : ev.error === 'audio-capture' ? 'nomic' : ev.error;
-      if (!started) { this.on = false; this.wantOn = false; if (failStart) failStart({ code }); return; }
+      const detail = ev.message || '';
+      if (!started) { this.on = false; this.wantOn = false; if (failStart) failStart({ code, detail }); return; }
       if (code === 'nospeech' || code === 'aborted') return;   // onend restarts it
       this.on = false; this.wantOn = false;
-      this.onError && this.onError({ code });
+      this.onError && this.onError({ code, detail });
     };
     r.onend = () => {
       if (this.interim) { this.finalText += (this.finalText ? ' ' : '') + this.interim.trim(); this.interim = ''; this.onUpdate && this.onUpdate(); }
@@ -328,13 +339,13 @@ const mic = {
     this.on = false;
   },
 };
-function micErrorMsg(code) {
-  return ({
+function micErrorMsg(code, detail) {
+  const msg = ({
     denied: 'Microphone access is blocked, so the interview cannot start. To allow it: click the lock or settings icon at the left of the address bar, set Microphone to Allow, then reload the page. On a Mac, also check System Settings → Privacy & Security → Microphone and switch your browser on.',
     unsupported: 'This browser cannot transcribe speech, so the interview cannot start here. Use a current version of Chrome, Edge or Safari on a laptop or desktop.',
     nomic: 'No microphone was found. Plug one in (or turn on your headset), then press Test microphone.',
     service: isSafari
-      ? 'Safari turns speech into text with Apple Dictation, and it is switched off. Open System Settings → Keyboard → Dictation, turn it on, then reload this page. (Or use Chrome or Edge.)'
+      ? 'Safari would not start speech-to-text. Quit Safari completely (⌘Q, not just the tab), reopen it and try again. If it still fails, check System Settings → Privacy & Security → Speech Recognition and switch Safari on, and make sure Keyboard → Dictation is on. Chrome and Edge work without any of these settings.'
       : 'Speech-to-text is turned off in this browser. Use current Chrome, Edge or Safari.',
     network: navigator.brave
       ? 'Brave does not include speech-to-text. Use Chrome, Edge or Safari.'
@@ -344,6 +355,8 @@ function micErrorMsg(code) {
     failed: 'The microphone could not start. Press the mic again.',
     nospeech: 'Nothing was heard. Press the mic and start talking.',
   })[code] || 'The microphone stopped working. Press the mic to start again.';
+  // The browser's own reason (Safari gives one) makes a report from a user diagnosable.
+  return detail ? `${msg} (Browser said: ${detail})` : msg;
 }
 
 /* Answer audio: recorded alongside the transcript so each answer can be played back (H2). */
@@ -498,15 +511,18 @@ $('#micTest').addEventListener('click', async () => {
   if (!mic.available()) { out.textContent = micErrorMsg('unsupported'); return; }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { out.textContent = micErrorMsg('unsupported'); return; }
   testing = true; $('#micTest').textContent = 'Stop test'; out.textContent = 'Starting the microphone…';
-  // 1. Raw audio: proves the browser can hear the microphone at all.
-  try { await meter.start(); }
-  catch (e) { return stopMicTest(micErrorMsg(micErrFromMedia(e))); }
-  // 2. Speech-to-text: proves words come through.
+  // 1. Microphone permission, released at once so nothing holds the microphone yet.
+  const micErr = await checkMicrophone();
+  if (micErr) return stopMicTest(micErrorMsg(micErr));
+  // 2. Speech-to-text: proves words come through. It must start before the level meter opens the
+  //    microphone again: Safari refuses to start its recognizer while the page is already capturing.
   mic.reset();
   mic.onUpdate = null; mic.onActivity = null;
-  mic.onError = e => { if (testing) stopMicTest(micErrorMsg(e.code)); };
+  mic.onError = e => { if (testing) stopMicTest(micErrorMsg(e.code, e.detail)); };
   try { await mic.start(); }
-  catch (e) { return stopMicTest(micErrorMsg(e.code)); }
+  catch (e) { return stopMicTest(micErrorMsg(e.code, e.detail)); }
+  // 3. Raw audio level, for the green bar. Speech-to-text already works, so a failure here is not fatal.
+  try { await meter.start(); } catch { /* the bar stays still; words still come through */ }
   out.textContent = 'Listening… say a sentence. The green bar should move when you talk.';
   const started = Date.now();
   const iv2 = setInterval(() => {
@@ -516,7 +532,7 @@ $('#micTest').addEventListener('click', async () => {
     else if (Date.now() - started > 8000) {
       out.textContent = meter.peak < 0.05
         ? 'The microphone is on but silent. Check that the right microphone is selected and not muted (System Settings → Sound → Input), then test again.'
-        : 'Sound is reaching the microphone, but no words have come through yet. Keep talking; if nothing appears, reload the page' + (isSafari ? ' and check System Settings → Keyboard → Dictation is on (Safari needs it), or use Chrome.' : '.');
+        : 'Sound is reaching the microphone, but no words have come through yet. Keep talking; if nothing appears, reload the page' + (isSafari ? '. If Safari still shows no words, quit it (⌘Q) and reopen it, or use Chrome.' : '.');
     }
   }, 400);
 });
@@ -692,7 +708,7 @@ async function startListening(auto) {
   mic.interim = '';
   mic.onUpdate = updateLive;
   mic.onActivity = onActivity;
-  mic.onError = e => { setStatus('paused'); showErr('ivErr', micErrorMsg(e.code)); };
+  mic.onError = e => { setStatus('paused'); showErr('ivErr', micErrorMsg(e.code, e.detail)); };
   let rec = Promise.resolve(false);
   try {
     const p = mic.start();
@@ -710,7 +726,7 @@ async function startListening(auto) {
   } catch (e) {
     setStatus('ready');
     if (auto && e.code === 'timeout') { showErr('ivErr', 'Press the mic button to start answering.'); return; }
-    showErr('ivErr', micErrorMsg(e.code));
+    showErr('ivErr', micErrorMsg(e.code, e.detail));
   } finally { rec.then(ok => { if (!ok) rack.discard(); }); }
 }
 async function pauseListening() {
