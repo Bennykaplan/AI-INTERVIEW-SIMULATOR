@@ -31,8 +31,8 @@ The step-by-step checklist with exact clicks is in
 | `DAILY_CAP` | `3` | |
 | `CAP_TIMEZONE` | `America/New_York` | |
 
-Optional: `MODEL_QUICK` (default `claude-haiku-5-5`, used for questions and follow-ups),
-`MODEL_DEFAULT` (default `claude-sonnet-5-5`, used for coaching), `AI_DAILY_CALLS` (per account,
+Optional: `MODEL_QUICK` (default `claude-haiku-5-5`, used for follow-ups),
+`MODEL_DEFAULT` (default `claude-sonnet-5-5`, used for opening questions and coaching), `AI_DAILY_CALLS` (per account,
 default 120), `ALLOW_GUEST=1` (emergency one-click guest sign-in; off by default because spec A1
 says Google is the only way in).
 

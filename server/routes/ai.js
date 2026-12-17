@@ -26,10 +26,12 @@ export const aiRoutes = [
 Target role: ${role || 'not specified (general professional role)'}
 Candidate level: ${level}
 Focus areas requested: ${focus.join(', ') || 'none, choose a sensible mix for the role'}
-Write exactly ${n} behavioral interview questions ("Tell me about a time..." style), each probing a different competency, in natural spoken English, under 30 words each, suited to the role and level.
+Write exactly ${n} behavioral interview questions ("Tell me about a time..." style), each probing a different competency, in natural spoken English, under 30 words each.
+Make them sound like a real interviewer for this role and level would ask them: refer to situations people in this role actually face, and keep them answerable from experience a ${level} candidate could have (school, jobs, projects or volunteering for entry level). Ask one thing per question.
 Pick each competency id from: ${COMP_IDS.join(', ')}.
 Return JSON only: {"questions":[{"q":"...","comp":"id"}]}`;
-    const out = await askClaude({ accountId: ctx.account.id, step: 'questions', prompt, tier: 'quick' });
+    // Setup allows 16 s, so the stronger model writes the questions.
+    const out = await askClaude({ accountId: ctx.account.id, step: 'questions', prompt, tier: 'default', promptVersion: 'v2' });
     const questions = (out.questions || [])
       .filter(x => x && typeof x.q === 'string' && x.q.trim().length > 10)
       .slice(0, n)
@@ -48,14 +50,15 @@ Return JSON only: {"questions":[{"q":"...","comp":"id"}]}`;
     const style = STYLE_TEXT[b.style] ? b.style : 'balanced';
     const role = s(iv.role_target, 80);
     const prompt = `You are a ${style} behavioral interviewer${role ? ` hiring for a ${role} (${s(iv.level, 40)})` : ''}. ${STYLE_TEXT[style]}
-The exchange so far for this question (the candidate's text is speech-to-text and may contain recognition errors):
+The exchange so far for this question. The first line is the main question; any later ones are your earlier follow-ups:
 ${exchange.map(t => `Interviewer: ${t.q}\nCandidate: ${t.a}`).join('\n')}
+The candidate's words come from browser speech-to-text, so some words may be misheard (missing punctuation, sound-alike words, run-on sentences). Work out what they most likely meant from context. Never quote a word that looks misheard, and never ask about something only a recognition error introduced.
 ${b.required
     ? `Ask ONE follow-up question. It MUST refer to something specific the candidate said: a name, a number, a decision or a claim, using their words. Prefer probing a real gap (missing result, unclear personal role, vague example).`
     : `Decide whether to ask ONE more follow-up. Ask only if there is still a real gap: missing result or impact, unclear personal role ("we" without "I"), vague with no concrete example, or a claim worth probing.`}
-Sound natural spoken aloud, stay under 28 words, and give no feedback or praise.
+Rules: ask exactly one question, not two joined by "and". Do not repeat or rephrase a follow-up already asked above. Stay on the story they told; do not ask for a new example unless the answer had none. Sound natural spoken aloud, stay under 28 words, and give no feedback or praise.
 Return JSON only: {"followUp": "question text"}${b.required ? '' : ' or {"followUp": null}'}`;
-    const out = await askClaude({ accountId: ctx.account.id, interviewId: iv.id, step: 'followup', prompt, tier: 'quick' });
+    const out = await askClaude({ accountId: ctx.account.id, interviewId: iv.id, step: 'followup', prompt, tier: 'quick', promptVersion: 'v2' });
     const fu = typeof out.followUp === 'string' && out.followUp.trim().length > 8 ? s(out.followUp, 300) : null;
     ctx.json(200, { followUp: fu });
   }, { auth: 'user', notice: 'required' }),

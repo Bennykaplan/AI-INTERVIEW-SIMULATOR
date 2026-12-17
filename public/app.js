@@ -820,6 +820,9 @@ async function submitAnswer() {
     iv.turns.push(c);
     $('#answer').readOnly = true;
     setStatus('thinking');
+    // Ask for the follow-up now, while the answer and its recording upload, so the AI gets the
+    // whole of I4's time budget instead of what is left after the upload.
+    const fuP = iv.fuCount < iv.style.maxFU ? getFollowUp().catch(() => null) : Promise.resolve(null);
     const blob = await rack.stop();
     try { await saveTurn(c, ord, blob); }
     catch (e) {
@@ -828,7 +831,7 @@ async function submitAnswer() {
       setStatus('ready');
       return;
     }
-    const fu = iv.fuCount < iv.style.maxFU ? await getFollowUp() : null;
+    const fu = await fuP;
     if (iv.done) return;
     if (fu) { iv.fuCount++; iv._lastFuType = fu[0]; await ask(fu[1], 'follow', c.comp, ''); }
     else { iv.idx++; askNext(false); }

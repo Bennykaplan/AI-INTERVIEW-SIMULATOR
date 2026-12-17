@@ -71,7 +71,7 @@ test('tailored questions are cleaned up', async () => {
   assert.equal(r.body.questions.length, 2);
   assert.equal(r.body.questions[1].comp, 'problem', 'unknown competency ids are replaced');
   assert.match(lastBody.messages[0].content, /Software engineer/);
-  assert.equal(lastBody.model, 'claude-haiku-5-5');
+  assert.equal(lastBody.model, 'claude-sonnet-5-5', 'questions use the stronger model: setup allows 16 s');
 });
 
 test('follow-up and coaching work for the owner, and are logged with cost', async () => {

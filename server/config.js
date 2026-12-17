@@ -37,8 +37,8 @@ export const config = {
   // Claude, server-side only. With no key the app runs on the built-in rules engine.
   anthropicKey: process.env.ANTHROPIC_API_KEY || '',
   anthropicUrl: process.env.ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages',
-  modelQuick: process.env.MODEL_QUICK || 'claude-haiku-5-5',     // questions + follow-ups: fast
-  modelDefault: process.env.MODEL_DEFAULT || 'claude-sonnet-5-5', // report coaching: better writing
+  modelQuick: process.env.MODEL_QUICK || 'claude-haiku-5-5',     // follow-ups: fast enough for I4's 5 s
+  modelDefault: process.env.MODEL_DEFAULT || 'claude-sonnet-5-5', // opening questions + report coaching: better writing
   aiDailyCalls: Number(process.env.AI_DAILY_CALLS || 120),        // per account, protects the bill
   aiGlobalDailyCalls: Number(process.env.AI_GLOBAL_DAILY_CALLS || 3000), // whole site, since guests are free to make
 };
